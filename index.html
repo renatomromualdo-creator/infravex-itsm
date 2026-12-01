@@ -146,9 +146,25 @@ tr:last-child td{border-bottom:0}
 .rpt .tot td{background:#f1f5f9;font-weight:700;color:var(--brand-d)}
 .rpt .ft{text-align:center;border-top:2px solid #e2e8f0;margin-top:12px;padding-top:6px;font-size:11px;color:#475569}
 .rpt .ft i{display:block;color:#94a3b8;margin-top:2px}
+.st.b{color:var(--brand)}
+.rpt.rch table.lst{width:100%;border-collapse:collapse}
+.rpt.rch table.lst th{font-size:10px;padding:5px 6px;text-align:left;text-transform:uppercase}
+.rpt.rch table.lst td{font-size:11px;padding:5px 6px;vertical-align:top;border-top:1px solid #e2e8f0}
+.rpt.rch table.lst tr{break-inside:avoid;page-break-inside:avoid}
+.rpt.rch table.lst thead{display:table-header-group}
+.rpt.rch table.lst td.nw{white-space:nowrap}
+.rpt.rch table.lst .muted{font-size:10px}
+.rpt.rch .sol{color:#334155;margin-top:3px;padding-left:8px;border-left:2px solid #bfdbfe}
+.rpt.rch .cats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;margin-top:8px}
+.rpt.rch .cats b{color:var(--brand)}
+.rch-doc+.rch-doc{margin-top:24px}
 
 @media print{
   @page{size:A4;margin:8mm}
+  .rch-doc{page-break-after:always;break-after:page}
+  .rch-doc:last-child{page-break-after:auto;break-after:auto}
+  .rch-doc+.rch-doc{margin-top:0}
+  .rpt.rch{transform:none!important;width:auto!important;padding:2mm 2mm!important}
   html,body{background:#fff!important;margin:0!important;padding:0!important}
   aside,.toolbar,.no-print,h1.page,.sub{display:none!important}
   .app{display:block!important;min-height:0!important}
@@ -607,20 +623,71 @@ VIEWS.fechamento=(lojaId)=>{
 function toast(msg){const d=document.createElement('div');d.textContent=msg;d.style.cssText='position:fixed;bottom:24px;right:24px;background:#0f172a;color:#fff;padding:10px 16px;border-radius:8px;z-index:99';document.body.appendChild(d);setTimeout(()=>d.remove(),2000)}
 
 /* ================== RELATÓRIOS ================== */
-let RLOJA='';
+let RLOJA='',RTIPO='mensal',RDE='',RATE='';
+const compIni=c=>c+'-01';
+const compFim=c=>{const d=monthEnd(c);d.setDate(0);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
 VIEWS.relatorios=(lojaId)=>{
   if(lojaId!==undefined)RLOJA=lojaId;
   if(!S.lojas.length){$('#main').innerHTML='<h1>Relatórios</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
-  const ids=RLOJA?[RLOJA]:S.lojas.map(l=>l.id);
-  $('#main').innerHTML=`
-  <h1 class="page">Relatório mensal</h1><p class="sub">Resumo Mensal de TI — gerado a partir dos chamados e do fechamento. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
-  <div class="toolbar"><select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" onclick="window.print()">Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
-  <div class="report-wrap">${ids.map(id=>`<div class="rpt-pg">${relatorio(id,COMP)}</div>`).join('')}</div>`;
-  fitReports();
-  prepararImpressao();setTimeout(prepararImpressao,400);
+  const tipoSel=`<select id="rtipo" style="width:auto"><option value="mensal" ${RTIPO==='mensal'?'selected':''}>Resumo mensal</option><option value="chamados" ${RTIPO==='chamados'?'selected':''}>Relatório de chamados</option></select>`;
+  if(RTIPO==='chamados'){
+    if(!RDE||!RATE){RDE=compIni(COMP);RATE=compFim(COMP)}
+    const ids=(RLOJA?[RLOJA]:S.lojas.map(l=>l.id)).filter(id=>RLOJA||chamadosPeriodo(id,RDE,RATE).length);
+    $('#main').innerHTML=`
+    <h1 class="page">Relatório de chamados</h1><p class="sub">Lista dos chamados da loja no período, para enviar ao cliente. Pode ter mais de uma página. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
+    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Mês ${compSelect()}
+      <span>De</span><input type="date" id="rde" value="${RDE}" style="width:auto"><span>até</span><input type="date" id="rate" value="${RATE}" style="width:auto">
+      <div class="spacer"></div><button class="btn primary" onclick="window.print()" ${ids.length?'':'disabled'}>Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
+    <div class="report-wrap">${ids.length?ids.map(id=>`<div class="rch-doc">${relChamados(id,RDE,RATE)}</div>`).join(''):'<div class="empty" style="background:#fff">Nenhum chamado no período.</div>'}</div>`;
+    fitReports();
+    $('#comp').onchange=e=>{COMP=e.target.value;RDE=compIni(COMP);RATE=compFim(COMP);VIEWS.relatorios()};
+    $('#rde').onchange=e=>{if(e.target.value){RDE=e.target.value;VIEWS.relatorios()}};
+    $('#rate').onchange=e=>{if(e.target.value){RATE=e.target.value;VIEWS.relatorios()}};
+  }else{
+    const ids=RLOJA?[RLOJA]:S.lojas.map(l=>l.id);
+    $('#main').innerHTML=`
+    <h1 class="page">Relatório mensal</h1><p class="sub">Resumo Mensal de TI — gerado a partir dos chamados e do fechamento. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
+    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" onclick="window.print()">Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
+    <div class="report-wrap">${ids.map(id=>`<div class="rpt-pg">${relatorio(id,COMP)}</div>`).join('')}</div>`;
+    fitReports();
+    prepararImpressao();setTimeout(prepararImpressao,400);
+    bindComp(()=>{RDE=RATE='';VIEWS.relatorios()});
+  }
+  $('#rtipo').onchange=e=>{RTIPO=e.target.value;VIEWS.relatorios()};
   $('#rl').onchange=e=>VIEWS.relatorios(e.target.value);
-  bindComp(()=>VIEWS.relatorios());
 };
+function chamadosPeriodo(lojaId,de,ate){
+  const ini=new Date(de+'T00:00'),fim=new Date(ate+'T23:59:59');
+  return S.chamados.filter(t=>t.lojaId===lojaId&&t.abertura&&new Date(t.abertura)>=ini&&new Date(t.abertura)<=fim)
+    .sort((a,b)=>String(a.abertura).localeCompare(String(b.abertura))||(a.num-b.num));
+}
+function relChamados(lojaId,de,ate){
+  const l=loja(lojaId),cl=cliente(l.clienteId),cf=S.config,ch=chamadosPeriodo(lojaId,de,ate);
+  const res=ch.filter(t=>t.status==='Resolvido').length,inc=ch.filter(ehIncidente).length;
+  const min=ch.reduce((a,t)=>a+(+t.minutos||0),0),vis=ch.filter(t=>t.tipo==='Visita').length;
+  const cats={};ch.forEach(t=>{const k=t.categoria||'Outros';cats[k]=(cats[k]||0)+1});
+  const catTxt=Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span><b>${v}</b> ${h(k)}</span>`).join('');
+  const stCls=s=>s==='Resolvido'?'ok':s==='Aguardando cliente'?'warn':s==='Em andamento'?'b':'n';
+  return `<div class="rpt rch">
+  <div class="hd"><div><h1>RELATÓRIO DE CHAMADOS</h1><p><b>Cliente:</b> ${h(cl?.nome)}</p><p><b>Unidade:</b> ${h(l.nome)}</p>${l.cnpj?`<p><b>CNPJ:</b> ${h(fmtCNPJ(l.cnpj))}</p>`:''}<p><b>Período:</b> ${fmtD(de)} a ${fmtD(ate)}</p></div>
+    <div class="brand"><img src="${logoSrc()}" alt="${h(cf.empresa)}"></div></div>
+
+  <h3><span class="ic"></span>Resumo do período</h3>
+  <div class="kp"><div><b>${pad(ch.length)}</b><span>Chamados</span></div><div><b>${pad(res)}</b><span>Resolvidos</span></div><div><b>${pad(ch.length-res)}</b><span>Em aberto</span></div><div><b>${fmtMin(min)}</b><span>Tempo dedicado</span></div></div>
+  <div class="kp sec" style="margin-top:8px"><div><b>${ch.length-inc}</b><span>Solicitações</span></div><div><b>${inc}</b><span>Incidentes</span></div><div><b>${ch.length-vis}</b><span>Atend. remotos</span></div><div><b>${vis}</b><span>Visitas presenciais</span></div></div>
+  ${catTxt?`<div class="cats"><span class="muted">Por categoria:</span>${catTxt}</div>`:''}
+
+  <h3><span class="ic"></span>Chamados</h3>
+  ${ch.length?`<table class="lst"><thead><tr><th>Nº</th><th>Abertura</th><th>Chamado / solução</th><th>Tipo</th><th>Atend.</th><th>Status</th><th class="right">Tempo</th></tr></thead><tbody>
+  ${ch.map(t=>`<tr><td><b>#${t.num}</b></td><td class="nw">${fmtDT(t.abertura)}${t.resolucao?`<div class="muted">Res.: ${fmtDT(t.resolucao)}</div>`:''}</td>
+    <td><b>${h(t.titulo)}</b><div class="muted">${h(t.categoria||'')}</div>${t.solucao?`<div class="sol">${h(t.solucao)}</div>`:''}</td>
+    <td>${h(t.natureza||'Solicitação')}</td><td>${t.tipo==='Visita'?'Presencial':'Remoto'}</td>
+    <td class="nw"><span class="st ${stCls(t.status)}">${h(t.status==='Aguardando cliente'?'Aguard. cliente':t.status)}</span></td><td class="right">${t.minutos?fmtMin(t.minutos):'—'}</td></tr>`).join('')}
+  </tbody></table>`:'<div class="box"><p>Nenhum chamado registrado no período.</p></div>'}
+
+  <div class="ft"><img src="${cf.logo||$('#bi-sim').src}" alt="" style="height:26px;display:block;margin:0 auto 3px"><b>${h(cf.empresa)} • ${h(cf.slogan)}</b><i>Relatório emitido em ${fmtD(hojeISO())}.</i></div>
+  </div>`;
+}
 function fitReports(){
   const w=document.querySelector('.report-wrap');if(!w)return;
   const cs=getComputedStyle(w);const avail=w.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
@@ -635,7 +702,7 @@ const PRINT_W=194,PRINT_H=281;
 function prepararImpressao(){
   const box=document.createElement('div');box.style.cssText='position:absolute;left:-20000px;top:0;visibility:hidden';
   document.body.appendChild(box);
-  document.querySelectorAll('.rpt').forEach(r=>{
+  document.querySelectorAll('.rpt-pg > .rpt').forEach(r=>{
     const c=r.cloneNode(true);c.style.cssText='zoom:1;min-height:0;padding:6mm 8mm;margin:0;box-shadow:none';box.appendChild(c);
     c.style.width='100mm';const pxmm=c.getBoundingClientRect().width/100;
     const lim=PRINT_H*pxmm*0.96;
