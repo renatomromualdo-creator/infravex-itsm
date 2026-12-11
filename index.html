@@ -147,6 +147,10 @@ tr:last-child td{border-bottom:0}
 .rpt .ft{text-align:center;border-top:2px solid #e2e8f0;margin-top:12px;padding-top:6px;font-size:11px;color:#475569}
 .rpt .ft i{display:block;color:#94a3b8;margin-top:2px}
 .st.b{color:var(--brand)}
+.enc{background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:8px;padding:10px 14px;margin:0 0 14px;font-size:13px;color:#0f172a}
+.enc.ok{background:#f0fdf4;border-color:#bbf7d0;border-left-color:#22c55e}
+.enc .enc-lista{margin-top:4px;font-size:12px}
+.enc .btn{margin-left:8px;padding:4px 10px}
 .rpt.rch table.lst{width:100%;border-collapse:collapse}
 .rpt.rch table.lst th{font-size:10px;padding:5px 6px;text-align:left;text-transform:uppercase}
 .rpt.rch table.lst td{font-size:11px;padding:5px 6px;vertical-align:top;border-top:1px solid #e2e8f0}
@@ -361,7 +365,22 @@ async function boot(){
   }else{
     S=fromCache()||seed();cache();setSync('Salvo neste navegador','');
   }
+  COMP=compPadrao();
   rerender();
+}
+/* Mês padrão: fica no mês anterior até ele ser encerrado
+   (todas as lojas com fechamento salvo e relatório mensal gerado); depois, mês atual. */
+function mesEncerrado(c){
+  const g=(S.relGerados||{})[c]||{};
+  return S.lojas.every(l=>g[l.id]&&S.fechamentos.some(f=>f.lojaId===l.id&&f.comp===c));
+}
+function compPadrao(){
+  const cur=`${today.getFullYear()}-${pad(today.getMonth()+1)}`,ant=prevMonth(cur);
+  return S&&S.lojas.length&&!mesEncerrado(ant)?ant:cur;
+}
+function pendenciasMes(c){
+  const g=(S.relGerados||{})[c]||{};
+  return S.lojas.filter(l=>!g[l.id]||!S.fechamentos.some(f=>f.lojaId===l.id&&f.comp===c));
 }
 function rerender(){applyBrand();go(VIEW)}
 document.addEventListener('visibilitychange',async()=>{
@@ -396,7 +415,7 @@ document.addEventListener('click',e=>{
 });
 const fmtCNPJ=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===14?d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):String(v||'')};
 const fmtMin=m=>{m=Math.round(m||0);if(m<60)return m+'min';return Math.floor(m/60)+'h'+(m%60?pad(m%60):'')};
-let COMP=(()=>{const d=new Date(today.getFullYear(),today.getMonth()-1,1);return `${d.getFullYear()}-${pad(d.getMonth()+1)}`})();
+let COMP=`${today.getFullYear()}-${pad(today.getMonth()+1)}`;
 
 /* ================== REGRAS ================== */
 function slaOk(t){
@@ -647,15 +666,34 @@ VIEWS.relatorios=(lojaId)=>{
     const ids=RLOJA?[RLOJA]:S.lojas.map(l=>l.id);
     $('#main').innerHTML=`
     <h1 class="page">Relatório mensal</h1><p class="sub">Resumo Mensal de TI — gerado a partir dos chamados e do fechamento. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
-    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" onclick="window.print()">Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
+    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" id="r-print">Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
+    ${statusEncerramento(COMP)}
     <div class="report-wrap">${ids.map(id=>`<div class="rpt-pg">${relatorio(id,COMP)}</div>`).join('')}</div>`;
     fitReports();
     prepararImpressao();setTimeout(prepararImpressao,400);
     bindComp(()=>{RDE=RATE='';VIEWS.relatorios()});
+    $('#r-print').onclick=()=>{
+      const c=COMP;
+      S.relGerados=S.relGerados||{};S.relGerados[c]=S.relGerados[c]||{};
+      ids.forEach(id=>{if(S.fechamentos.some(f=>f.lojaId===id&&f.comp===c))S.relGerados[c][id]=new Date().toISOString()});
+      save();
+      const st=$('#enc-status');if(st)st.outerHTML=statusEncerramento(c);bindEnc();
+      window.print();
+    };
+    bindEnc();
   }
   $('#rtipo').onchange=e=>{RTIPO=e.target.value;VIEWS.relatorios()};
   $('#rl').onchange=e=>VIEWS.relatorios(e.target.value);
 };
+function statusEncerramento(c){
+  const cur=`${today.getFullYear()}-${pad(today.getMonth()+1)}`;
+  if(c!==prevMonth(cur))return '<div id="enc-status"></div>';
+  const g=(S.relGerados||{})[c]||{};
+  if(mesEncerrado(c))return `<div id="enc-status" class="enc ok no-print"><b>✓ Mês ${compLabel(c)} encerrado.</b> O app passa a abrir em ${compLabel(cur)}. <button class="btn" id="enc-ir">Ir para ${compLabel(cur)}</button></div>`;
+  const falta=pendenciasMes(c).map(l=>{const semF=!S.fechamentos.some(f=>f.lojaId===l.id&&f.comp===c);return `${h(lojaNome(l.id))} <span class="muted">(${semF?'falta o fechamento':'falta gerar o relatório'})</span>`});
+  return `<div id="enc-status" class="enc no-print"><b>Encerramento de ${compLabel(c)}:</b> ${S.lojas.length-falta.length} de ${S.lojas.length} lojas prontas. O app continua abrindo em ${compLabel(c)} até todas terem fechamento salvo e relatório gerado.<div class="enc-lista">Faltam: ${falta.join(' • ')}</div></div>`;
+}
+function bindEnc(){const b=$('#enc-ir');if(b)b.onclick=()=>{COMP=`${today.getFullYear()}-${pad(today.getMonth()+1)}`;VIEWS.relatorios()}}
 function chamadosPeriodo(lojaId,de,ate){
   const ini=new Date(de+'T00:00'),fim=new Date(ate+'T23:59:59');
   return S.chamados.filter(t=>t.lojaId===lojaId&&t.abertura&&new Date(t.abertura)>=ini&&new Date(t.abertura)<=fim)
