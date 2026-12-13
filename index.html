@@ -1274,23 +1274,38 @@ VIEWS.config=()=>{
    <button class="btn" id="ch-ver">👁</button><button class="btn" id="ch-cop">Copiar chave</button><button class="btn" id="ch-nova">Gerar nova chave</button></div>
    <div class="hint" style="margin-top:6px">Gerar nova chave desconecta todos os celulares (use se perder o aparelho).</div></div>`:''}
   ${API?`<div class="card" style="margin-top:14px"><b>App no celular</b><div class="hint">Conectado ao seu Google Drive pela chave do app.</div><button class="btn" id="ch-sair" style="margin-top:10px">Desconectar este aparelho</button></div>`:''}
-  <div class="card" style="margin-top:14px"><b>Alertas do farejador no WhatsApp</b><div class="hint">Quando o farejador do servidor de uma loja encontrar um problema novo (ou o servidor parar de enviar), chega uma mensagem no seu WhatsApp. Usa o serviço gratuito CallMeBot.</div>
-   <ol class="hint" style="padding-left:18px;margin:8px 0">
-    <li>Abra <a class="link" href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank">callmebot.com (WhatsApp)</a> e siga o passo 1: salvar o número deles nos contatos e mandar a mensagem de autorização pelo WhatsApp.</li>
-    <li>Eles respondem com a sua <b>apikey</b> (um número). Cole abaixo, salve e clique em <b>Enviar teste</b>.</li></ol>
-   ${REMOTE?`<div class="grid g3" style="margin-top:6px"><div><label>Seu WhatsApp (com DDD)</label><input id="wa-fone" placeholder="Ex.: 11 99999-0000"></div><div><label>apikey do CallMeBot</label><input id="wa-key" type="password" autocomplete="off" placeholder="cole a apikey"></div>
-   <div><label>&nbsp;</label><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0"><input type="checkbox" id="wa-ativo" style="width:auto"> Alertas ligados</label><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0 0"><input type="checkbox" id="wa-sil" style="width:auto" checked> Silêncio das 22h às 7h</label></div></div>
-   <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="wa-salvar">Salvar alertas</button><button class="btn" id="wa-teste">Enviar teste</button><span class="hint" id="wa-st">Carregando...</span></div>`:'<div class="hint">Disponível no link oficial e no app do celular.</div>'}</div>
+  <div class="card" style="margin-top:14px"><b>Alertas do farejador (Telegram / WhatsApp)</b><div class="hint">Quando o farejador do servidor de uma loja encontrar um problema novo, resolver um problema ou parar de enviar, chega uma mensagem no seu celular.</div>
+   ${REMOTE?`<div id="al-box" style="margin-top:10px"><div class="hint">Carregando...</div></div>`:'<div class="hint" style="margin-top:8px">Disponível no link oficial e no app do celular.</div>'}</div>
   <div class="toolbar" style="margin-top:16px"><div class="spacer"></div><button class="btn primary" id="s-save">Salvar configurações</button></div>`;
   if(REMOTE){
-    const st=(t,cor)=>{const e=$('#wa-st');if(e){e.textContent=t;e.style.color=cor||''}};
-    const mostra=c=>{if(!$('#wa-fone'))return;$('#wa-fone').value=c.fone?fmtFone(c.fone.replace(/^55/,'')):'';$('#wa-key').placeholder=c.temApikey?'•••••• (salva; cole outra para trocar)':'cole a apikey';$('#wa-ativo').checked=!!c.ativo;$('#wa-sil').checked=c.silencio!==false;
-      st(c.ultimoErro?'Último erro: '+c.ultimoErro:(c.ativo?'Ligado':'Desligado')+(c.ultimoEnvio?' • último envio '+fmtDH(c.ultimoEnvio):'')+(c.fila?' • '+c.fila+' aviso(s) aguardando as 7h':''),c.ultimoErro?'#c0392b':'')};
-    gs('avisoConfig').then(mostra).catch(e=>st('Erro: '+(e.message||e),'#c0392b'));
-    const salvarWa=()=>{const d=val('wa-fone').replace(/\D/g,'');if(d&&d.length<10){alert('Informe o WhatsApp com DDD.');return Promise.reject(new Error('fone'))}
-      st('Salvando...');return gs('salvarAvisoConfig',{fone:d?(d.length<=11?'55'+d:d):'',apikey:val('wa-key').trim(),ativo:$('#wa-ativo').checked,silencio:$('#wa-sil').checked}).then(c=>{$('#wa-key').value='';mostra(c);return c})};
-    $('#wa-salvar').onclick=()=>salvarWa().then(()=>toast('Alertas salvos')).catch(e=>{if(e.message!=='fone')st('Erro: '+(e.message||e),'#c0392b')});
-    $('#wa-teste').onclick=()=>salvarWa().then(()=>{st('Enviando teste...');return gs('testarAviso')}).then(()=>{st('Teste enviado ✓ confira o WhatsApp (pode levar alguns segundos)','#1e8449');gs('avisoConfig').then(mostra)}).catch(e=>{if(e.message!=='fone')st('Erro: '+(e.message||e),'#c0392b')});
+    const ok='#1e8449',ruim='#c0392b';
+    const chk=(id,txt,on)=>`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0"><input type="checkbox" id="${id}" style="width:auto" ${on?'checked':''}> ${txt}</label>`;
+    const desenha=c=>{const box=$('#al-box');if(!box)return;
+      box.innerHTML=`<div style="border:1px solid var(--line);border-radius:8px;padding:12px">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Telegram</b> ${c.telegram?`<span class="tag t-ok">✓ conectado</span> <span class="muted" style="font-size:13px">robô @${h(c.tgBot)}${c.tgNome?' → '+h(c.tgNome):''}</span>`:'<span class="tag t-warn">não conectado</span>'}</div>
+        ${c.telegram?`<div style="margin-top:8px"><button class="btn sm" id="tg-off">Desconectar</button></div>`:`
+        <ol class="hint" style="padding-left:18px;margin:8px 0;line-height:1.6">
+         <li>No Telegram, abra <b>@BotFather</b> (o do selo azul), mande <code>/newbot</code>, escolha um nome (ex.: <i>Farejador Infravex</i>) e um usuário terminado em <b>bot</b> (ex.: <i>infravex_farejador_bot</i>).</li>
+         <li>Ele responde com um <b>token</b> (algo como <code>123456789:AAE...</code>). Copie e cole abaixo.</li>
+         <li>Toque no link do seu robô que o BotFather mandou, aperte <b>Iniciar</b> e depois clique em <b>Conectar</b> aqui.</li></ol>
+        <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="tg-token" type="password" autocomplete="off" placeholder="${c.tgBot?'token salvo (@'+h(c.tgBot)+'); cole outro para trocar':'cole o token do BotFather'}" style="flex:1;min-width:220px"><button class="btn primary" id="tg-con">Conectar</button></div>`}</div>
+       <details style="margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px 12px" ${c.temApikey?'open':''}><summary style="cursor:pointer"><b>WhatsApp (CallMeBot)</b> <span class="muted" style="font-size:13px">opcional • ${c.temApikey?'configurado':'o serviço gratuito está sem vagas no momento'}</span></summary>
+        <div class="hint" style="margin:6px 0">Em <a class="link" href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank">callmebot.com</a>, siga o passo 1 para receber a apikey.</div>
+        <div class="grid g2"><div><label>Seu WhatsApp (com DDD)</label><input id="wa-fone" value="${c.fone?h(fmtFone(c.fone.replace(/^55/,''))):''}" placeholder="Ex.: 11 99999-0000"></div><div><label>apikey do CallMeBot</label><input id="wa-key" type="password" autocomplete="off" placeholder="${c.temApikey?'•••••• (salva; cole outra para trocar)':'cole a apikey'}"></div></div></details>
+       <div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:12px">${chk('al-ativo','Alertas ligados',c.ativo)}${chk('al-sil','Silêncio das 22h às 7h (avisos da madrugada chegam às 7h)',c.silencio!==false)}</div>
+       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="al-salvar">Salvar alertas</button><button class="btn" id="al-teste">Enviar teste</button><span class="hint" id="al-st"></span></div>`;
+      st(c.ultimoErro?'Último erro: '+c.ultimoErro:(c.ativo?'Ligado':'Desligado')+(c.ultimoEnvio?' • último envio '+fmtDH(c.ultimoEnvio):'')+(c.fila?' • '+c.fila+' aviso(s) aguardando as 7h':''),c.ultimoErro?ruim:'');
+      const err=e=>{if(e&&e.message!=='fone')st('Erro: '+(e.message||e),ruim)};
+      const salvar=()=>{const d=val('wa-fone').replace(/\D/g,'');if(d&&d.length<10){alert('Informe o WhatsApp com DDD.');return Promise.reject(new Error('fone'))}
+        st('Salvando...');return gs('salvarAvisoConfig',{fone:d?(d.length<=11?'55'+d:d):'',apikey:val('wa-key').trim(),ativo:$('#al-ativo').checked,silencio:$('#al-sil').checked})};
+      $('#al-salvar').onclick=()=>salvar().then(c2=>{desenha(c2);toast('Alertas salvos')}).catch(err);
+      $('#al-teste').onclick=()=>salvar().then(()=>{st('Enviando teste...');return gs('testarAviso')}).then(()=>gs('avisoConfig')).then(c2=>{desenha(c2);st('Teste enviado ✓ confira o celular'+(c2.ultimoErro?' (um canal falhou: '+c2.ultimoErro+')':''),c2.ultimoErro?ruim:ok)}).catch(err);
+      if($('#tg-con'))$('#tg-con').onclick=()=>{const b=$('#tg-con');b.disabled=true;st('Conectando ao Telegram...');
+        gs('conectarTelegram',val('tg-token').trim()).then(r=>gs('avisoConfig').then(c2=>{desenha(c2);st(r.ok?'Telegram conectado ✓ chegou uma mensagem de confirmação no seu Telegram':r.msg,r.ok?ok:'')})).catch(e=>{b.disabled=false;err(e)})};
+      if($('#tg-off'))$('#tg-off').onclick=()=>{if(!confirm('Desconectar o Telegram? Os alertas deixam de chegar por lá.'))return;gs('desconectarTelegram').then(desenha).catch(err)};
+    };
+    const st=(t,cor)=>{const e=$('#al-st');if(e){e.textContent=t;e.style.color=cor||''}};
+    gs('avisoConfig').then(desenha).catch(e=>{const b=$('#al-box');if(b)b.innerHTML=`<div class="hint" style="color:#c0392b">Erro: ${h(e.message||e)}</div>`});
   }
   if(GAS){let kv='',vis=false;const mostra=()=>{$('#ch-val').textContent=vis?kv:'••••••••••••'};
     const pega=()=>kv?Promise.resolve(kv):gs('chaveApp').then(k=>kv=k);
