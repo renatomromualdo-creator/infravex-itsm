@@ -876,6 +876,7 @@ function macNorm(m){const x=String(m||'').toUpperCase().replace(/[^0-9A-F]/g,'')
 /* ================== FAREJADOR DE REDE ================== */
 const FJ_INSTALAR='irm https://renatomromualdo-creator.github.io/infravex-itsm/farejador/instalar.ps1 | iex';
 const FJ_PORTAS={21:'FTP',22:'SSH',23:'Telnet',80:'HTTP',443:'HTTPS',445:'SMB',554:'RTSP',1433:'SQL Server',3306:'MySQL',3389:'RDP',5432:'PostgreSQL',5900:'VNC',8000:'Hikvision',8080:'HTTP-alt',8291:'Winbox',9100:'Impressão',34567:'DVR XMEye',37777:'DVR'};
+const fjIcone=(s=34)=>`<svg viewBox="0 0 64 64" width="${s}" height="${s}" style="vertical-align:middle;margin-right:10px;flex-shrink:0" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#027CFF"/><path d="M12 44 C12 30 19 21 30 20 L36 20 C40 20 42 23 44 26 L48 30 C50 32 49 35 46 35 L40 35 C38 41 33 46 25 46 L17 46 C14 46 12 45.5 12 44 Z" fill="#fff"/><path d="M22 21 C15 20 11 27 13 35 C18 33 22 28 22 21 Z" fill="#060B24"/><circle cx="33" cy="27" r="2" fill="#060B24"/><circle cx="47.5" cy="31" r="2.4" fill="#060B24"/><path d="M52 25 A7 7 0 0 1 52 37" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M55.5 21 A12 12 0 0 1 55.5 41" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>`;
 const FJ_SEV={alto:['t-bad','Problema'],medio:['t-warn','Atenção'],info:['t-n','Info'],ok:['t-ok','Ok']};
 let FJ=null,FJLOJA='',FJSEL='';
 function fjCarregar(){
@@ -889,7 +890,7 @@ function fjAtivo(lojaId,ap){
 }
 VIEWS.farejador=()=>{
   if(!S.lojas.length){$('#main').innerHTML='<h1 class="page">Farejador de rede</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
-  $('#main').innerHTML=`<h1 class="page">Farejador de rede</h1><p class="sub">Diagnóstico da rede de cada loja, feito pelo notebook na visita</p>
+  $('#main').innerHTML=`<h1 class="page" style="display:flex;align-items:center">${fjIcone()}Farejador de rede</h1><p class="sub">Diagnóstico da rede de cada loja, feito pelo notebook na visita</p>
   <div class="toolbar"><select id="fj-loja" style="width:auto">${lojaOptions(FJLOJA,true)}</select><div class="spacer"></div><button class="btn" id="fj-inst">Como instalar no notebook</button> <button class="btn" id="fj-atu">Atualizar</button></div>
   <div id="fj-body"><div class="empty">Carregando...</div></div>`;
   $('#fj-loja').onchange=e=>{FJLOJA=e.target.value;FJSEL='';fjRender()};
@@ -898,7 +899,7 @@ VIEWS.farejador=()=>{
   (FJ?Promise.resolve(FJ):fjCarregar()).then(fjRender).catch(e=>{const b=$('#fj-body');if(b)b.innerHTML=`<div class="empty">Não foi possível carregar as farejadas: ${h(e.message||e)}</div>`});
 };
 function fjInstalar(){
-  modal('Farejador no notebook (Windows)',`<ol style="padding-left:18px;line-height:1.7;margin:0">
+  modal('Farejador no notebook (Windows)',`<div style="display:flex;align-items:center;margin-bottom:12px">${fjIcone(48)}<div><b>Farejador Infravex</b><div class="hint">Atalho com este ícone na área de trabalho</div></div></div><ol style="padding-left:18px;line-height:1.7;margin:0">
    <li>No notebook, abra o <b>PowerShell</b> (menu Iniciar → digite "PowerShell").</li>
    <li>Cole este comando e tecle Enter:<div style="display:flex;gap:8px;margin:6px 0"><code style="flex:1;font-size:12px;word-break:break-all;background:#f1f5f9;padding:8px;border-radius:6px">${h(FJ_INSTALAR)}</code><button class="btn sm" id="fj-cop">Copiar</button></div></li>
    <li>Aparece o atalho <b>Farejador Infravex</b> na área de trabalho. Na primeira vez ele pede a <b>chave do app</b> (Configurações → App no celular → Copiar chave).</li>
