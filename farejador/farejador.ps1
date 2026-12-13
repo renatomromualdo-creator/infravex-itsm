@@ -1,0 +1,431 @@
+﻿<#
+  Farejador de rede — Infravex ITSM
+  Faz uma varredura leve da rede da loja (internet, Wi-Fi, aparelhos, portas de risco)
+  e envia o resultado para o app. Só roda em redes vinculadas a uma loja.
+
+  Uso:  farejador.ps1            (normal: identifica a loja, fareja e envia)
+        farejador.ps1 -Teste     (fareja sem enviar; salva o resultado num arquivo)
+        farejador.ps1 -TrocarChave
+#>
+param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+$VERSAO = '1.0'
+$API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
+$APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
+$DIR = Join-Path $env:LOCALAPPDATA 'Infravex\Farejador'
+$CFG = Join-Path $DIR 'config.json'
+$HIST = Join-Path $DIR 'historico'
+New-Item -ItemType Directory -Force $DIR, $HIST | Out-Null
+
+$PORTAS = [ordered]@{
+  21 = 'FTP'; 22 = 'SSH'; 23 = 'Telnet'; 80 = 'HTTP'; 443 = 'HTTPS'; 445 = 'SMB'; 554 = 'RTSP'
+  1433 = 'SQL Server'; 3306 = 'MySQL'; 3389 = 'RDP'; 5432 = 'PostgreSQL'; 5900 = 'VNC'
+  8000 = 'Hikvision'; 8080 = 'HTTP-alt'; 8291 = 'Winbox'; 9100 = 'Impressora'; 34567 = 'DVR XMEye'; 37777 = 'DVR Intelbras/Dahua'
+}
+
+# ---------------- utilidades ----------------
+function Write-Titulo($t) { if (-not $Auto) { Write-Host ''; Write-Host "  $t" -ForegroundColor Cyan } }
+function Write-Passo($t) { if (-not $Auto) { Write-Host "   • $t" -ForegroundColor Gray } }
+function ConvertTo-Mac($m) {
+  $x = ([string]$m).ToUpper() -replace '[^0-9A-F]', ''
+  if ($x.Length -ne 12 -or $x -eq '000000000000' -or $x -eq 'FFFFFFFFFFFF') { return '' }
+  return ($x -replace '(..)(?!$)', '$1-')
+}
+function Test-MacAleatorio($m) { return ($m.Length -ge 2 -and '26AE'.Contains($m.Substring(1, 1))) }
+function Get-Media($v) { if (@($v).Count) { return [math]::Round((@($v) | Measure-Object -Average).Average, 1) } return $null }
+
+$script:Achados = New-Object System.Collections.ArrayList
+function Add-Achado($sev, $titulo, $det, $sug) {
+  [void]$script:Achados.Add([ordered]@{ sev = $sev; titulo = $titulo; det = $det; sug = $sug })
+}
+
+# ---------------- chave e API ----------------
+function Get-Chave {
+  $c = if (Test-Path $CFG) { Get-Content $CFG -Raw | ConvertFrom-Json } else { $null }
+  if ($c -and $c.chave -and -not $TrocarChave) {
+    $s = ConvertTo-SecureString $c.chave
+    return [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+  }
+  if ($Auto) { throw 'Chave não configurada. Rode o farejador manualmente uma vez.' }
+  Write-Host ''
+  Write-Host '  Primeira vez: cole a chave do app (no app: Configurações > App no celular > Copiar chave).' -ForegroundColor Yellow
+  $s = Read-Host '  Chave' -AsSecureString
+  [pscustomobject]@{ chave = (ConvertFrom-SecureString $s) } | ConvertTo-Json | Set-Content $CFG -Encoding UTF8
+  return [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
+}
+
+function Invoke-Api($fn, [object[]]$fnArgs = @()) {
+  $body = @{ k = $script:Chave; fn = $fn; args = $fnArgs } | ConvertTo-Json -Depth 5 -Compress
+  $r = Invoke-WebRequest -Uri $API -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
+    -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90
+  $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
+  if ($j.erro -eq 'chave') {
+    if (Test-Path $CFG) { Remove-Item $CFG -Force }
+    throw 'Chave inválida. Rode o farejador de novo e cole a chave atual do app.'
+  }
+  if ($j.erro) { throw "Servidor: $($j.erro)" }
+  return $j.r
+}
+
+# ---------------- rede atual ----------------
+function Get-RedeAtual {
+  $rotas = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Where-Object { $_.NextHop -ne '0.0.0.0' }
+  $rota = $rotas | Sort-Object { $_.RouteMetric + (Get-NetIPInterface -InterfaceIndex $_.ifIndex -AddressFamily IPv4).InterfaceMetric } | Select-Object -First 1
+  if (-not $rota) { return $null }
+  $idx = $rota.ifIndex; $gw = $rota.NextHop
+  $ip = Get-NetIPAddress -InterfaceIndex $idx -AddressFamily IPv4 | Select-Object -First 1
+  $ad = Get-NetAdapter -InterfaceIndex $idx
+  $dns = @((Get-DnsClientServerAddress -InterfaceIndex $idx -AddressFamily IPv4).ServerAddresses)
+  $null = (New-Object Net.NetworkInformation.Ping).Send($gw, 1000)
+  $nb = Get-NetNeighbor -InterfaceIndex $idx -IPAddress $gw -ErrorAction SilentlyContinue | Select-Object -First 1
+  $wifi = ($ad.PhysicalMediaType -match '802\.11') -or ($ad.NdisPhysicalMedium -eq 9)
+  [pscustomobject]@{
+    idx = $idx; ip = $ip.IPAddress; prefixo = [int]$ip.PrefixLength; gateway = $gw
+    gwMac = (ConvertTo-Mac $nb.LinkLayerAddress); dns = $dns; adaptador = $ad.InterfaceDescription
+    tipo = $(if ($wifi) { 'Wi-Fi' } else { 'Cabo' }); velLink = [string]$ad.LinkSpeed
+    dhcp = [string](Get-NetIPInterface -InterfaceIndex $idx -AddressFamily IPv4).Dhcp
+  }
+}
+
+# ---------------- Wi-Fi (netsh) ----------------
+function Get-Pares($texto) {
+  foreach ($l in ($texto -split "`r?`n")) { if ($l -match '^\s*(.+?)\s+:\s(.*)$') { [pscustomobject]@{ k = $matches[1].Trim(); v = $matches[2].Trim() } } }
+}
+function Get-WifiInfo {
+  $out = (netsh wlan show interfaces) | Out-String
+  if ($out -match 'locali[sz]a|location') { return @{ erro = 'localizacao' } }
+  $w = [ordered]@{}
+  foreach ($p in (Get-Pares $out)) {
+    switch -Regex ($p.k) {
+      '^SSID$' { $w.ssid = $p.v }
+      '^(Sinal|Signal)' { $w.sinal = [int]($p.v -replace '\D', '') }
+      '^(Canal|Channel)' { $w.canal = [int]($p.v -replace '\D', '') }
+      '^(Banda|Band)' { $w.banda = $p.v }
+      '^(Autentica|Authentication)' { $w.auth = $p.v }
+      '^(Cifra|Cipher)' { $w.cifra = $p.v }
+      '^(Tipo de r|Radio type)' { $w.radio = $p.v }
+      '^(Taxa de recep|Receive rate)' { $w.taxaRx = $p.v }
+    }
+  }
+  if (-not $w.ssid) { return $null }
+  # redes vizinhas: pede uma busca nova ao Windows; guarda só a contagem por canal (não guarda nomes)
+  try {
+    Add-Type -ErrorAction Stop -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class InfravexWlan {
+  [DllImport("wlanapi.dll")] static extern int WlanOpenHandle(uint v, IntPtr r, out uint nv, out IntPtr h);
+  [DllImport("wlanapi.dll")] static extern int WlanCloseHandle(IntPtr h, IntPtr r);
+  [DllImport("wlanapi.dll")] static extern int WlanEnumInterfaces(IntPtr h, IntPtr r, out IntPtr list);
+  [DllImport("wlanapi.dll")] static extern int WlanScan(IntPtr h, ref Guid g, IntPtr ssid, IntPtr ie, IntPtr r);
+  [DllImport("wlanapi.dll")] static extern void WlanFreeMemory(IntPtr p);
+  public static int Scan() {
+    uint nv; IntPtr h; if (WlanOpenHandle(2, IntPtr.Zero, out nv, out h) != 0) return -1;
+    IntPtr list; int n = 0;
+    if (WlanEnumInterfaces(h, IntPtr.Zero, out list) == 0) {
+      int count = Marshal.ReadInt32(list);
+      for (int i = 0; i < count; i++) {
+        Guid g = (Guid)Marshal.PtrToStructure(new IntPtr(list.ToInt64() + 8 + i * 532), typeof(Guid));
+        if (WlanScan(h, ref g, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero) == 0) n++;
+      }
+      WlanFreeMemory(list);
+    }
+    WlanCloseHandle(h, IntPtr.Zero); return n;
+  }
+}
+'@
+    if ([InfravexWlan]::Scan() -gt 0) { Start-Sleep -Seconds 5 }
+  } catch {}
+  $viz = @{}; $cur = $null; $ssidCur = ''
+  $outN = (netsh wlan show networks mode=bssid) | Out-String
+  foreach ($l in ($outN -split "`r?`n")) {
+    if ($l -match '^SSID \d+\s*:\s?(.*)$') { $ssidCur = $matches[1].Trim(); continue }
+    if ($l -match '^\s*BSSID \d+') { $cur = @{ ssid = $ssidCur }; continue }
+    if ($cur -and $l -match '^\s*(Sinal|Signal)\s*:\s*(\d+)') { $cur.sinal = [int]$matches[2] }
+    if ($cur -and $l -match '^\s*(Canal|Channel)\s*:\s*(\d+)') {
+      $cur.canal = [int]$matches[2]
+      if ($cur.ssid -ne $w.ssid -and $cur.sinal -ge 30) { $viz["$($cur.canal)"] = 1 + [int]$viz["$($cur.canal)"] }
+      $cur = $null
+    }
+  }
+  $w.vizinhas = $viz
+  return $w
+}
+
+# ---------------- testes de internet ----------------
+function Measure-Ping($alvo, $n = 20) {
+  $p = New-Object Net.NetworkInformation.Ping; $t = @(); $perdas = 0
+  for ($i = 0; $i -lt $n; $i++) {
+    try { $r = $p.Send($alvo, 1000); if ($r.Status -eq 'Success') { $t += [int]$r.RoundtripTime } else { $perdas++ } } catch { $perdas++ }
+    Start-Sleep -Milliseconds 80
+  }
+  $jit = $null
+  if ($t.Count -gt 1) { $d = for ($i = 1; $i -lt $t.Count; $i++) { [math]::Abs($t[$i] - $t[$i - 1]) }; $jit = Get-Media $d }
+  [ordered]@{ alvo = $alvo; med = (Get-Media $t); max = $(if ($t.Count) { ($t | Measure-Object -Maximum).Maximum } else { $null }); perda = [math]::Round(100 * $perdas / $n); jitter = $jit }
+}
+function Measure-Dns($servidores) {
+  foreach ($s in $servidores) {
+    $tempos = @(); $falhas = 0
+    foreach ($nome in 'www.google.com', 'www.microsoft.com', 'www.gov.br') {
+      $sw = [Diagnostics.Stopwatch]::StartNew()
+      try { Resolve-DnsName $nome -Server $s -DnsOnly -NoHostsFile -QuickTimeout -ErrorAction Stop | Out-Null; $tempos += $sw.ElapsedMilliseconds } catch { $falhas++ }
+    }
+    [ordered]@{ srv = $s; ms = (Get-Media $tempos); falhas = $falhas }
+  }
+}
+function Measure-Download {
+  try {
+    $req = [Net.HttpWebRequest]::Create('https://speed.cloudflare.com/__down?bytes=30000000')
+    $req.Timeout = 10000; $req.ReadWriteTimeout = 10000
+    $res = $req.GetResponse(); $st = $res.GetResponseStream()
+    $buf = New-Object byte[] 65536; $tot = 0; $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt 10) { $n = $st.Read($buf, 0, $buf.Length); if ($n -le 0) { break }; $tot += $n }
+    $seg = $sw.Elapsed.TotalSeconds; $res.Close()
+    if ($seg -gt 0) { return [math]::Round($tot * 8 / $seg / 1e6, 1) }
+  } catch {}
+  return $null
+}
+
+# ---------------- varredura da rede local ----------------
+function ConvertTo-IpNum($ip) { $b = [Net.IPAddress]::Parse($ip).GetAddressBytes(); [Array]::Reverse($b); return [uint64][BitConverter]::ToUInt32($b, 0) }
+function ConvertFrom-IpNum([uint64]$n) { $b = [BitConverter]::GetBytes([uint32]$n); [Array]::Reverse($b); return (New-Object Net.IPAddress (,$b)).ToString() }
+
+function Get-Aparelhos($rede) {
+  $pref = [math]::Max($rede.prefixo, 22)
+  $tam = [uint64][math]::Pow(2, 32 - $pref)
+  $ipn = ConvertTo-IpNum $rede.ip
+  $base = $ipn - ($ipn % $tam)
+  $lista = @(for ($x = $base + 1; $x -lt $base + $tam - 1; $x++) { if ($x -ne $ipn) { ConvertFrom-IpNum $x } })
+  $vivos = @{}
+  for ($i = 0; $i -lt $lista.Count; $i += 128) {
+    $lote = $lista[$i..([math]::Min($i + 127, $lista.Count - 1))]
+    $ts = foreach ($a in $lote) { $p = New-Object Net.NetworkInformation.Ping; [pscustomobject]@{ ip = $a; p = $p; t = $p.SendPingAsync($a, 800) } }
+    try { [Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($ts | ForEach-Object { $_.t })) } catch {}
+    foreach ($x in $ts) { if ($x.t.Status -eq 'RanToCompletion' -and $x.t.Result.Status -eq 'Success') { $vivos[$x.ip] = [int]$x.t.Result.RoundtripTime }; $x.p.Dispose() }
+  }
+  Start-Sleep -Milliseconds 800
+  $macs = @{}
+  Get-NetNeighbor -InterfaceIndex $rede.idx -AddressFamily IPv4 -ErrorAction SilentlyContinue | ForEach-Object {
+    $m = ConvertTo-Mac $_.LinkLayerAddress
+    $n = ConvertTo-IpNum $_.IPAddress
+    if ($m -and $n -gt $base -and $n -lt $base + $tam - 1 -and $n -ne $ipn) {
+      $estadoOk = @('Reachable', 'Delay', 'Probe') -contains [string]$_.State
+      if ($estadoOk -or $vivos.ContainsKey($_.IPAddress)) { $macs[$_.IPAddress] = $m }
+    }
+  }
+  $ips = @($vivos.Keys) + @($macs.Keys) | Sort-Object -Unique { ConvertTo-IpNum $_ }
+  $ap = foreach ($a in $ips) { [ordered]@{ ip = $a; mac = [string]$macs[$a]; nome = ''; portas = @(); ping = $vivos.ContainsKey($a) } }
+  return [pscustomobject]@{ lista = @($ap); faixa = "$(ConvertFrom-IpNum $base)/$pref"; capacidade = [int]($tam - 2); limitada = ($rede.prefixo -lt 22) }
+}
+
+function Add-Nomes($aps) {
+  $ts = foreach ($a in $aps) { [pscustomobject]@{ a = $a; t = [Net.Dns]::GetHostEntryAsync($a.ip) } }
+  try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($ts | ForEach-Object { $_.t }), 4000) } catch {}
+  foreach ($x in $ts) { if ($x.t.Status -eq 'RanToCompletion' -and $x.t.Result.HostName -ne $x.a.ip) { $x.a.nome = ($x.t.Result.HostName -split '\.')[0] } }
+}
+
+function Add-Portas($aps) {
+  $pares = foreach ($a in $aps) { foreach ($p in $PORTAS.Keys) { [pscustomobject]@{ a = $a; p = $p } } }
+  for ($i = 0; $i -lt @($pares).Count; $i += 300) {
+    $lote = @($pares)[$i..([math]::Min($i + 299, @($pares).Count - 1))]
+    $ts = foreach ($x in $lote) { $c = New-Object Net.Sockets.TcpClient; [pscustomobject]@{ x = $x; c = $c; t = $c.ConnectAsync($x.a.ip, $x.p) } }
+    try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($ts | ForEach-Object { $_.t }), 1200) } catch {}
+    foreach ($y in $ts) { if ($y.t.Status -eq 'RanToCompletion') { $y.x.a.portas += $y.x.p }; try { $y.c.Close() } catch {} }
+  }
+}
+
+function Get-TipoProvavel($a, $gw) {
+  $p = $a.portas
+  if ($a.ip -eq $gw) { return 'Roteador / Firewall' }
+  if ($p -contains 8291) { return 'Roteador / Firewall' }
+  if ($p -contains 9100) { return 'Impressora' }
+  if (($p -contains 37777) -or ($p -contains 34567) -or ($p -contains 8000) -or ($p -contains 554)) { return 'Câmera / DVR' }
+  if (($p -contains 3389) -and (($p -contains 1433) -or ($p -contains 3306) -or ($p -contains 5432))) { return 'Servidor' }
+  if (($p -contains 445) -or ($p -contains 3389)) { return 'PC / Caixa' }
+  if ($a.mac -and (Test-MacAleatorio $a.mac)) { return 'Celular / pessoal' }
+  return ''
+}
+
+# ---------------- análise ----------------
+function Invoke-Analise($r, $ctxAtivos) {
+  $gw = $r.internet.gw; $ext = $r.internet.ext; $wifiNb = ($r.rede.tipo -eq 'Wi-Fi')
+  if ($gw.perda -ge 5) { Add-Achado 'alto' "Perda de $($gw.perda)% até o roteador" "Ping no roteador $($r.rede.gateway)." $(if ($wifiNb) { 'Teste pelo cabo para separar Wi-Fi de rede. Se o problema for o Wi-Fi, reposicione o ponto de acesso ou troque o canal.' } else { 'Verifique cabo, porta do switch e o próprio roteador.' }) }
+  elseif ($gw.perda -gt 0) { Add-Achado 'medio' "Perda leve ($($gw.perda)%) até o roteador" '' 'Acompanhe; se repetir, verifique cabo/Wi-Fi.' }
+  if ($gw.med -ne $null -and $gw.med -gt $(if ($wifiNb) { 30 } else { 5 })) { Add-Achado 'medio' "Latência alta até o roteador ($($gw.med) ms)" "Máx. $($gw.max) ms." 'Rede local congestionada ou Wi-Fi fraco: verifique switch, loop de rede ou interferência.' }
+
+  if ($ext.med -eq $null -and $r.internet.down -eq $null) { Add-Achado 'alto' 'Sem acesso à internet' 'Nem ping nem download funcionaram.' 'Verifique o link do provedor, o modem e as rotas do roteador.' }
+  elseif ($ext.med -eq $null) { Add-Achado 'info' 'Ping para a internet bloqueado' 'O download funcionou, mas 8.8.8.8 e 1.1.1.1 não responderam ao ping.' 'Normal se o firewall bloqueia ICMP; latência e perda não foram medidas.' }
+  else {
+    if ($ext.perda -ge 5) { Add-Achado 'alto' "Perda de $($ext.perda)% até a internet" "Ping em $($ext.alvo)." 'Abra chamado com o provedor com este teste; verifique também o modem.' }
+    elseif ($ext.perda -gt 0) { Add-Achado 'medio' "Perda leve ($($ext.perda)%) até a internet" '' 'Acompanhe nas próximas visitas.' }
+    if ($ext.med -gt 80) { Add-Achado 'medio' "Latência alta na internet ($($ext.med) ms)" '' 'Pode afetar maquininhas/TEF e sistemas na nuvem. Verifique uso de banda e o provedor.' }
+    if ($ext.jitter -gt 30) { Add-Achado 'medio' "Oscilação alta (jitter $($ext.jitter) ms)" '' 'Afeta chamadas VoIP e TEF. Verifique saturação do link e QoS.' }
+    if ($ext.med -ne $null -and $ext.perda -eq 0 -and $ext.med -le 80 -and $ext.jitter -le 30) { Add-Achado 'ok' "Internet estável ($($ext.med) ms, sem perda)" '' '' }
+  }
+  if ($r.internet.down -ne $null) {
+    if ($r.internet.down -lt 10) { Add-Achado 'medio' "Download baixo no teste ($($r.internet.down) Mbps)" 'Medido em 10 s; pode variar com o uso da loja no momento.' 'Compare com o plano contratado; repita fora do horário de pico.' }
+    else { Add-Achado 'ok' "Download de $($r.internet.down) Mbps" '' '' }
+  }
+  $dnsRuins = @($r.internet.dns | Where-Object { $_.falhas -gt 0 })
+  foreach ($d in $dnsRuins) { Add-Achado 'alto' "DNS $($d.srv) falhou em $($d.falhas) de 3 consultas" '' 'Remova ou corrija este DNS no DHCP/roteador.' }
+  $lento = @($r.internet.dns | Where-Object { $_.ms -gt 150 })
+  foreach ($d in $lento) { Add-Achado 'medio' "DNS $($d.srv) lento ($($d.ms) ms)" '' 'Use DNS mais rápido (ex.: 1.1.1.1 / 8.8.8.8) ou o do provedor.' }
+  if (@($r.internet.dns).Count -eq 1) { Add-Achado 'info' 'Só um servidor DNS configurado' "DNS: $($r.rede.dns -join ', ')" 'Configure um segundo DNS no DHCP para redundância.' }
+  if (-not $dnsRuins.Count -and -not $lento.Count) { Add-Achado 'ok' 'DNS respondendo bem' (($r.internet.dns | ForEach-Object { "$($_.srv): $($_.ms) ms" }) -join ' • ') '' }
+
+  $w = $r.wifi
+  if ($w -and $w.erro -eq 'localizacao') { Add-Achado 'info' 'Wi-Fi não analisado' 'O Windows exige a Localização ativa para ler os dados do Wi-Fi.' 'Ative em Configurações > Privacidade e segurança > Localização (e permita para aplicativos da área de trabalho).' }
+  elseif ($w) {
+    if ($w.sinal -lt 40) { Add-Achado 'alto' "Sinal do Wi-Fi fraco ($($w.sinal)%)" "Rede $($w.ssid), canal $($w.canal)." 'Reposicione o ponto de acesso ou adicione outro AP nesta área.' }
+    elseif ($w.sinal -lt 60) { Add-Achado 'medio' "Sinal do Wi-Fi razoável ($($w.sinal)%)" "Rede $($w.ssid)." 'Verifique a cobertura nos pontos de uso (caixa, cozinha, recepção).' }
+    if ($w.auth -match 'Abert|Open|WEP') { Add-Achado 'alto' "Wi-Fi sem segurança adequada ($($w.auth))" "Rede $($w.ssid)." 'Configure WPA2-Personal (AES) ou WPA3 com senha forte.' }
+    elseif ($w.auth -match '^WPA-' -or $w.cifra -match 'TKIP') { Add-Achado 'medio' "Wi-Fi com criptografia antiga ($($w.auth) / $($w.cifra))" '' 'Mude para WPA2-AES ou WPA3.' }
+    $c = [int]$w.canal
+    if ($c -ge 1 -and $c -le 14) {
+      $sobrep = { param($ch) $s = 0; foreach ($k in $w.vizinhas.Keys) { if ([math]::Abs([int]$k - $ch) -le 4) { $s += $w.vizinhas[$k] } }; $s }
+      $n = & $sobrep $c
+      if ($n -ge 5) {
+        $melhor = 1, 6, 11 | Sort-Object { & $sobrep $_ } | Select-Object -First 1
+        Add-Achado 'medio' "Canal $c do Wi-Fi congestionado" "$n redes vizinhas no mesmo canal ou em canais sobrepostos." $(if ($melhor -ne $c) { "Mude para o canal $melhor (menos ocupado agora) ou use 5 GHz." } else { 'Prefira 5 GHz para os aparelhos que suportam.' })
+      }
+    } elseif ($c -gt 14 -and [int]$w.vizinhas["$c"] -ge 3) { Add-Achado 'medio' "Canal $c (5 GHz) dividido com $($w.vizinhas["$c"]) redes" '' 'Troque para um canal 5 GHz livre.' }
+    if ($w.sinal -ge 60 -and $w.auth -notmatch 'Abert|Open|WEP|^WPA-') { Add-Achado 'ok' "Wi-Fi $($w.ssid): sinal $($w.sinal)%, $($w.auth)" "Canal $($w.canal) $($w.banda)" '' }
+  }
+
+  $aps = $r.aparelhos
+  $uso = [math]::Round(100 * $aps.Count / [math]::Max(1, $r.faixa.capacidade))
+  if ($uso -ge 80) { Add-Achado 'medio' "Faixa de IPs quase cheia ($uso%)" "$($aps.Count) aparelhos em $($r.faixa.rede)." 'Aumente a faixa do DHCP ou reduza o tempo de concessão.' }
+  if ($r.faixa.limitada) { Add-Achado 'info' 'Rede grande: varredura limitada' "Máscara /$($r.rede.prefixo); farejado só $($r.faixa.rede)." '' }
+
+  $com = { param($p) @($aps | Where-Object { $_.portas -contains $p }) }
+  $lst = { param($l) ($l | ForEach-Object { if ($_.nome) { "$($_.nome) ($($_.ip))" } else { $_.ip } }) -join ', ' }
+  $x = & $com 23; if ($x.Count) { Add-Achado 'alto' 'Telnet aberto' (& $lst $x) 'Telnet trafega senha sem criptografia: desative e use SSH ou HTTPS.' }
+  $x = & $com 5900; if ($x.Count) { Add-Achado 'alto' 'VNC aberto' (& $lst $x) 'Confirme senha forte ou desative; prefira o AnyDesk já usado na loja.' }
+  $x = & $com 34567; if ($x.Count) { Add-Achado 'alto' 'DVR com porta 34567 (XMEye)' (& $lst $x) 'Modelo com falhas conhecidas: troque a senha padrão, atualize o firmware e não redirecione essa porta no roteador.' }
+  $x = & $com 21; if ($x.Count) { Add-Achado 'medio' 'FTP aberto' (& $lst $x) 'FTP não criptografa senha: desative se não for usado.' }
+  $x = & $com 3389; if ($x.Count) { Add-Achado 'medio' "Área de trabalho remota (RDP) ativa em $($x.Count) máquina(s)" (& $lst $x) 'Confirme que a porta 3389 NÃO está redirecionada no roteador e que a NLA está ativa.' }
+  $g = $aps | Where-Object { $_.ip -eq $r.rede.gateway } | Select-Object -First 1
+  if ($g -and ($g.portas -contains 80) -and -not ($g.portas -contains 443)) { Add-Achado 'medio' 'Painel do roteador só em HTTP' "Roteador $($r.rede.gateway)." 'Ative HTTPS no painel e confirme que a senha padrão foi trocada.' }
+  if ($g -and ($g.portas -contains 8291)) { Add-Achado 'info' 'Winbox (MikroTik) acessível na rede' '' 'Restrinja o Winbox por IP ou lista de endereços.' }
+  $x = @($aps | Where-Object { ($_.portas -contains 37777) -or ($_.portas -contains 8000) -or ($_.portas -contains 554) })
+  if ($x.Count) { Add-Achado 'info' "$($x.Count) câmera(s)/DVR na rede" (& $lst $x) 'Confira se a senha padrão foi trocada e se não há porta redirecionada no roteador.' }
+  $x = @($aps | Where-Object { ($_.portas -contains 1433) -or ($_.portas -contains 3306) -or ($_.portas -contains 5432) })
+  if ($x.Count) { Add-Achado 'info' 'Banco de dados acessível na rede' (& $lst $x) 'Normal em servidor de PDV; confirme que não usa senha padrão (ex.: sa sem senha).' }
+
+  # inventário do app
+  $comIp = @($ctxAtivos | Where-Object { @($_.ips).Count -or @($_.macs).Count })
+  foreach ($a in $aps) { $a.tipo = Get-TipoProvavel $a $r.rede.gateway; $a.aleatorio = [bool]($a.mac -and (Test-MacAleatorio $a.mac)) }
+  foreach ($at in $comIp) {
+    $porMac = $aps | Where-Object { $_.mac -and @($at.macs) -contains $_.mac } | Select-Object -First 1
+    $porIp = $aps | Where-Object { @($at.ips) -contains $_.ip } | Select-Object -First 1
+    $achado = if ($porMac) { $porMac } else { $porIp }
+    if ($achado) {
+      $achado.ativoId = $at.id; $achado.ativoNome = $at.nome
+      if ($porMac -and @($at.ips).Count -and -not (@($at.ips) -contains $porMac.ip)) { Add-Achado 'medio' "$($at.nome) mudou de IP" "Cadastrado: $(@($at.ips) -join ', ') • Agora: $($porMac.ip)" 'Crie uma reserva no DHCP ou fixe o IP, e atualize o cadastro.' }
+    } else {
+      Add-Achado 'medio' "Equipamento não encontrado: $($at.nome)" "IP/MAC cadastrado: $((@($at.ips) + @($at.macs)) -join ', ')" 'Verifique se está ligado e na rede, ou se mudou de IP.'
+    }
+  }
+  if (-not $comIp.Count) { Add-Achado 'info' 'Nenhum equipamento da loja tem IP/MAC cadastrado' '' 'Cadastre os aparelhos encontrados (botão "Cadastrar" no app) para o farejador avisar quando algum sumir ou mudar de IP.' }
+  $desc = @($aps | Where-Object { -not $_.ativoId -and -not $_.aleatorio -and $_.ip -ne $r.rede.gateway })
+  if ($comIp.Count -and $desc.Count) { Add-Achado 'info' "$($desc.Count) aparelho(s) sem cadastro" (& $lst $desc) 'Cadastre os que forem da loja; investigue os que não reconhecer.' }
+  $cel = @($aps | Where-Object { $_.aleatorio }).Count
+  if ($cel) { Add-Achado 'info' "$cel aparelho(s) pessoais (celulares) na rede" 'MAC aleatório, típico de celular.' $(if ($w -and $w.ssid) { 'Se forem de clientes/funcionários, separe numa rede de visitantes.' } else { '' }) }
+}
+
+# ================= execução =================
+try {
+  if (-not $Auto) {
+    Clear-Host
+    Write-Host ''
+    Write-Host '  ╔══════════════════════════════════════╗' -ForegroundColor DarkCyan
+    Write-Host '  ║   INFRAVEX · Farejador de rede  v1   ║' -ForegroundColor DarkCyan
+    Write-Host '  ╚══════════════════════════════════════╝' -ForegroundColor DarkCyan
+  }
+  $rede = Get-RedeAtual
+  if (-not $rede) { throw 'Sem conexão de rede com gateway.' }
+  Write-Titulo "Rede: $($rede.ip)/$($rede.prefixo) • gateway $($rede.gateway) • $($rede.tipo)"
+  $wifi = if ($rede.tipo -eq 'Wi-Fi') { Get-WifiInfo } else { $null }
+
+  $lojaId = 'teste'; $lojaNome = 'Teste'; $ativos = @()
+  if (-not $Teste) {
+    $script:Chave = Get-Chave
+    Write-Passo 'Consultando o app...'
+    $ctx = Invoke-Api 'farejoContexto'
+    $vinc = @($ctx.redes) | Where-Object { $_.gwMac -eq $rede.gwMac } | Select-Object -First 1
+    if ($vinc -and $vinc.lojaId) { $lojaId = $vinc.lojaId }
+    else {
+      if ($Auto) { exit 0 }
+      if ($vinc) { Write-Host '  Esta rede foi marcada como "não é de cliente".' -ForegroundColor Yellow }
+      else { Write-Host '  Rede ainda não vinculada a uma loja.' -ForegroundColor Yellow }
+      $lojas = @($ctx.lojas | Sort-Object nome)
+      for ($i = 0; $i -lt $lojas.Count; $i++) { Write-Host ("   {0,2}) {1}" -f ($i + 1), $lojas[$i].nome) }
+      Write-Host '    0) Não é rede de cliente (não farejar)'
+      $op = Read-Host '  Qual loja é esta rede? Número'
+      if ($op -notmatch '^\d+$' -or [int]$op -gt $lojas.Count) { throw 'Opção inválida.' }
+      $lojaId = if ([int]$op -eq 0) { '' } else { $lojas[[int]$op - 1].id }
+      [void](Invoke-Api 'vincularRede' @($lojaId, $rede.gwMac, $(if ($wifi) { $wifi.ssid } else { '' }), $rede.gateway))
+      if (-not $lojaId) { Write-Host '  Ok, esta rede será ignorada.' -ForegroundColor Gray; if (-not $Auto) { Read-Host '  Enter para fechar' | Out-Null }; exit 0 }
+      Write-Host '  Rede vinculada. Nas próximas vezes a loja é reconhecida sozinha.' -ForegroundColor Green
+    }
+    $lojaNome = (@($ctx.lojas) | Where-Object { $_.id -eq $lojaId } | Select-Object -First 1).nome
+    $ativos = @($ctx.ativos | Where-Object { $_.lojaId -eq $lojaId })
+  }
+  Write-Titulo "Farejando: $lojaNome"
+  $ini = Get-Date
+
+  Write-Passo 'Testando roteador e internet (ping)...'
+  $pGw = Measure-Ping $rede.gateway
+  $pExt = Measure-Ping '8.8.8.8'
+  if ($pExt.med -eq $null) { $pExt = Measure-Ping '1.1.1.1' 10 }
+  Write-Passo 'Testando DNS...'
+  $dns = @(Measure-Dns $rede.dns)
+  Write-Passo 'Medindo velocidade de download (10 s)...'
+  $down = Measure-Download
+  Write-Passo 'Procurando aparelhos na rede...'
+  $var = Get-Aparelhos $rede
+  Write-Passo "$($var.lista.Count) aparelho(s) encontrados. Lendo nomes e portas..."
+  if ($var.lista.Count) { Add-Nomes $var.lista; Add-Portas $var.lista }
+
+  $res = [ordered]@{
+    v = 1; versao = $VERSAO; lojaId = $lojaId; data = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); notebook = $env:COMPUTERNAME
+    rede = [ordered]@{ ip = $rede.ip; prefixo = $rede.prefixo; gateway = $rede.gateway; gwMac = $rede.gwMac; dns = @($rede.dns); adaptador = $rede.adaptador; tipo = $rede.tipo; velLink = $rede.velLink; dhcp = $rede.dhcp }
+    wifi = $wifi
+    internet = [ordered]@{ gw = $pGw; ext = $pExt; dns = $dns; down = $down }
+    faixa = [ordered]@{ rede = $var.faixa; capacidade = $var.capacidade; limitada = $var.limitada }
+    aparelhos = @($var.lista)
+  }
+  Invoke-Analise $res $ativos
+  $ordem = @{ alto = 0; medio = 1; info = 2; ok = 3 }
+  $res.achados = @($script:Achados | Sort-Object { $ordem[$_.sev] })
+  $res.duracao = [int]((Get-Date) - $ini).TotalSeconds
+
+  $json = $res | ConvertTo-Json -Depth 8 -Compress
+  $arq = Join-Path $HIST ("farejo-{0}-{1}.json" -f $(if ($Teste) { 'teste' } else { $lojaId }), (Get-Date -Format 'yyyyMMdd-HHmm'))
+  [IO.File]::WriteAllText($arq, $json, (New-Object Text.UTF8Encoding $false))
+
+  if (-not $Auto) {
+    Write-Titulo 'Resultado'
+    $cor = @{ alto = 'Red'; medio = 'Yellow'; info = 'Gray'; ok = 'Green' }
+    $ico = @{ alto = '[!!]'; medio = '[! ]'; info = '[i ]'; ok = '[ok]' }
+    foreach ($a in $res.achados) {
+      Write-Host ("   {0} {1}" -f $ico[$a.sev], $a.titulo) -ForegroundColor $cor[$a.sev]
+      if ($a.sug) { Write-Host "        → $($a.sug)" -ForegroundColor DarkGray }
+    }
+  }
+  if (-not $Teste) {
+    Write-Passo 'Enviando para o app...'
+    [void](Invoke-Api 'salvarFarejo' @($json))
+    if (-not $Auto) { Write-Host ''; Write-Host '  ✓ Farejada salva no app (menu Farejador).' -ForegroundColor Green }
+  } else { Write-Host ''; Write-Host "  Modo teste: resultado salvo em $arq" -ForegroundColor Green }
+} catch {
+  if ($Auto) { exit 1 }
+  Write-Host ''; Write-Host "  Erro: $($_.Exception.Message)" -ForegroundColor Red
+}
+if (-not $Auto -and -not $Teste) {
+  $o = Read-Host '  Abrir o app agora? (S/N)'
+  if ($o -match '^[sS]') { Start-Process $APP }
+}
