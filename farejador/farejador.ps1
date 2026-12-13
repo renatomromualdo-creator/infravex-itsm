@@ -6,17 +6,22 @@
   Uso:  farejador.ps1            (normal: identifica a loja, fareja e envia)
         farejador.ps1 -Teste     (fareja sem enviar; salva o resultado num arquivo)
         farejador.ps1 -TrocarChave
+        farejador.ps1 -Servidor  (modo servidor: roda pelo Agendador de Tarefas como SYSTEM,
+                                  usa a chave própria da loja, sem janela nem perguntas)
 #>
-param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto)
+param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto, [switch]$Servidor)
+if ($Servidor) { $Auto = [switch]$true }
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.0'
+$VERSAO = '1.1'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
-$DIR = Join-Path $env:LOCALAPPDATA 'Infravex\Farejador'
+$DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
+$CFGSRV = Join-Path $DIR 'servidor.json'
+$LOG = Join-Path $DIR 'farejador.log'
 $CFG = Join-Path $DIR 'config.json'
 $HIST = Join-Path $DIR 'historico'
 New-Item -ItemType Directory -Force $DIR, $HIST | Out-Null
@@ -30,6 +35,13 @@ $PORTAS = [ordered]@{
 # ---------------- utilidades ----------------
 function Write-Titulo($t) { if (-not $Auto) { Write-Host ''; Write-Host "  $t" -ForegroundColor Cyan } }
 function Write-Passo($t) { if (-not $Auto) { Write-Host "   • $t" -ForegroundColor Gray } }
+function Write-Log($t) {
+  if (-not $Servidor) { return }
+  try {
+    $l = @(if (Test-Path $LOG) { Get-Content $LOG -Encoding UTF8 | Select-Object -Last 300 }) + ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $t)
+    [IO.File]::WriteAllLines($LOG, [string[]]$l, (New-Object Text.UTF8Encoding $false))
+  } catch {}
+}
 function ConvertTo-Mac($m) {
   $x = ([string]$m).ToUpper() -replace '[^0-9A-F]', ''
   if ($x.Length -ne 12 -or $x -eq '000000000000' -or $x -eq 'FFFFFFFFFFFF') { return '' }
@@ -44,7 +56,15 @@ function Add-Achado($sev, $titulo, $det, $sug) {
 }
 
 # ---------------- chave e API ----------------
+function Get-ChaveServidor {
+  if (-not (Test-Path $CFGSRV)) { throw 'Chave do servidor não configurada. Rode o instalador do modo servidor.' }
+  Add-Type -AssemblyName System.Security
+  $c = Get-Content $CFGSRV -Raw | ConvertFrom-Json
+  $b = [Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($c.chave), $null, 'LocalMachine')
+  return [Text.Encoding]::UTF8.GetString($b)
+}
 function Get-Chave {
+  if ($Servidor) { return Get-ChaveServidor }
   $c = if (Test-Path $CFG) { Get-Content $CFG -Raw | ConvertFrom-Json } else { $null }
   if ($c -and $c.chave -and -not $TrocarChave) {
     $s = ConvertTo-SecureString $c.chave
@@ -59,11 +79,12 @@ function Get-Chave {
 }
 
 function Invoke-Api($fn, [object[]]$fnArgs = @()) {
-  $body = @{ k = $script:Chave; fn = $fn; args = $fnArgs } | ConvertTo-Json -Depth 5 -Compress
+  $body = $(if ($Servidor) { @{ ks = $script:Chave; fn = $fn; args = $fnArgs } } else { @{ k = $script:Chave; fn = $fn; args = $fnArgs } }) | ConvertTo-Json -Depth 5 -Compress
   $r = Invoke-WebRequest -Uri $API -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
     -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90
   $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
   if ($j.erro -eq 'chave') {
+    if ($Servidor) { throw 'Chave do servidor recusada (revogada ou trocada no app). Gere uma nova e rode o instalador de novo.' }
     if (Test-Path $CFG) { Remove-Item $CFG -Force }
     throw 'Chave inválida. Rode o farejador de novo e cole a chave atual do app.'
   }
@@ -256,8 +277,9 @@ function Invoke-Analise($r, $ctxAtivos) {
   elseif ($gw.perda -gt 0) { Add-Achado 'medio' "Perda leve ($($gw.perda)%) até o roteador" '' 'Acompanhe; se repetir, verifique cabo/Wi-Fi.' }
   if ($gw.med -ne $null -and $gw.med -gt $(if ($wifiNb) { 30 } else { 5 })) { Add-Achado 'medio' "Latência alta até o roteador ($($gw.med) ms)" "Máx. $($gw.max) ms." 'Rede local congestionada ou Wi-Fi fraco: verifique switch, loop de rede ou interferência.' }
 
-  if ($ext.med -eq $null -and $r.internet.down -eq $null) { Add-Achado 'alto' 'Sem acesso à internet' 'Nem ping nem download funcionaram.' 'Verifique o link do provedor, o modem e as rotas do roteador.' }
-  elseif ($ext.med -eq $null) { Add-Achado 'info' 'Ping para a internet bloqueado' 'O download funcionou, mas 8.8.8.8 e 1.1.1.1 não responderam ao ping.' 'Normal se o firewall bloqueia ICMP; latência e perda não foram medidas.' }
+  $dnsOk = @($r.internet.dns | Where-Object { $_.falhas -lt 3 }).Count -gt 0
+  if ($ext.med -eq $null -and $r.internet.down -eq $null -and ($r.download -or -not $dnsOk)) { Add-Achado 'alto' 'Sem acesso à internet' 'Nem ping nem download funcionaram.' 'Verifique o link do provedor, o modem e as rotas do roteador.' }
+  elseif ($ext.med -eq $null) { Add-Achado 'info' 'Ping para a internet bloqueado' '8.8.8.8 e 1.1.1.1 não responderam ao ping, mas a internet responde (DNS/download).' 'Normal se o firewall bloqueia ICMP; latência e perda não foram medidas.' }
   else {
     if ($ext.perda -ge 5) { Add-Achado 'alto' "Perda de $($ext.perda)% até a internet" "Ping em $($ext.alvo)." 'Abra chamado com o provedor com este teste; verifique também o modem.' }
     elseif ($ext.perda -gt 0) { Add-Achado 'medio' "Perda leve ($($ext.perda)%) até a internet" '' 'Acompanhe nas próximas visitas.' }
@@ -350,9 +372,15 @@ try {
   if (-not $rede) { throw 'Sem conexão de rede com gateway.' }
   Write-Titulo "Rede: $($rede.ip)/$($rede.prefixo) • gateway $($rede.gateway) • $($rede.tipo)"
   $wifi = if ($rede.tipo -eq 'Wi-Fi') { Get-WifiInfo } else { $null }
+  if ($Servidor -and $wifi -and $wifi.erro) { $wifi = $null }
 
   $lojaId = 'teste'; $lojaNome = 'Teste'; $ativos = @()
-  if (-not $Teste) {
+  if ($Servidor -and -not $Teste) {
+    $script:Chave = Get-Chave
+    $ctx = Invoke-Api 'servidorContexto'
+    $lojaId = $ctx.loja.id; $lojaNome = $ctx.loja.nome; $ativos = @($ctx.ativos)
+  }
+  elseif (-not $Teste) {
     $script:Chave = Get-Chave
     Write-Passo 'Consultando o app...'
     $ctx = Invoke-Api 'farejoContexto'
@@ -384,8 +412,15 @@ try {
   if ($pExt.med -eq $null) { $pExt = Measure-Ping '1.1.1.1' 10 }
   Write-Passo 'Testando DNS...'
   $dns = @(Measure-Dns $rede.dns)
-  Write-Passo 'Medindo velocidade de download (10 s)...'
-  $down = Measure-Download
+  # no servidor, o teste de download roda no máximo 1 vez a cada 20 h (de madrugada, pelo agendamento das 03:00)
+  $marca = Join-Path $DIR 'ultimo-download.txt'
+  $fazDown = (-not $Servidor) -or -not (Test-Path $marca) -or ((Get-Date) - (Get-Item $marca).LastWriteTime).TotalHours -ge 20
+  $down = $null
+  if ($fazDown) {
+    Write-Passo 'Medindo velocidade de download (10 s)...'
+    $down = Measure-Download
+    if ($Servidor -and $down -ne $null) { Set-Content $marca (Get-Date -Format s) }
+  }
   Write-Passo 'Procurando aparelhos na rede...'
   $var = Get-Aparelhos $rede
   Write-Passo "$($var.lista.Count) aparelho(s) encontrados. Lendo nomes e portas..."
@@ -393,6 +428,7 @@ try {
 
   $res = [ordered]@{
     v = 1; versao = $VERSAO; lojaId = $lojaId; data = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); notebook = $env:COMPUTERNAME
+    origem = $(if ($Servidor) { 'servidor' } else { 'notebook' }); download = [bool]$fazDown
     rede = [ordered]@{ ip = $rede.ip; prefixo = $rede.prefixo; gateway = $rede.gateway; gwMac = $rede.gwMac; dns = @($rede.dns); adaptador = $rede.adaptador; tipo = $rede.tipo; velLink = $rede.velLink; dhcp = $rede.dhcp }
     wifi = $wifi
     internet = [ordered]@{ gw = $pGw; ext = $pExt; dns = $dns; down = $down }
@@ -407,6 +443,7 @@ try {
   $json = $res | ConvertTo-Json -Depth 8 -Compress
   $arq = Join-Path $HIST ("farejo-{0}-{1}.json" -f $(if ($Teste) { 'teste' } else { $lojaId }), (Get-Date -Format 'yyyyMMdd-HHmm'))
   [IO.File]::WriteAllText($arq, $json, (New-Object Text.UTF8Encoding $false))
+  Get-ChildItem $HIST -Filter 'farejo-*.json' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 40 | Remove-Item -Force -ErrorAction SilentlyContinue
 
   if (-not $Auto) {
     Write-Titulo 'Resultado'
@@ -419,10 +456,13 @@ try {
   }
   if (-not $Teste) {
     Write-Passo 'Enviando para o app...'
-    [void](Invoke-Api 'salvarFarejo' @($json))
+    [void](Invoke-Api 'salvarFarejo' $(if ($Servidor) { @($json, $env:COMPUTERNAME) } else { @($json) }))
+    $nA = @($res.achados | Where-Object { $_.sev -eq 'alto' }).Count; $nM = @($res.achados | Where-Object { $_.sev -eq 'medio' }).Count
+    Write-Log "ok: $lojaNome • $($var.lista.Count) aparelhos • $nA problema(s), $nM atenção • $($res.duracao) s"
     if (-not $Auto) { Write-Host ''; Write-Host '  ✓ Farejada salva no app (menu Farejador).' -ForegroundColor Green }
   } else { Write-Host ''; Write-Host "  Modo teste: resultado salvo em $arq" -ForegroundColor Green }
 } catch {
+  Write-Log "ERRO: $($_.Exception.Message)"
   if ($Auto) { exit 1 }
   Write-Host ''; Write-Host "  Erro: $($_.Exception.Message)" -ForegroundColor Red
 }
