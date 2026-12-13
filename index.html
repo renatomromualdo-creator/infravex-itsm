@@ -1274,7 +1274,24 @@ VIEWS.config=()=>{
    <button class="btn" id="ch-ver">👁</button><button class="btn" id="ch-cop">Copiar chave</button><button class="btn" id="ch-nova">Gerar nova chave</button></div>
    <div class="hint" style="margin-top:6px">Gerar nova chave desconecta todos os celulares (use se perder o aparelho).</div></div>`:''}
   ${API?`<div class="card" style="margin-top:14px"><b>App no celular</b><div class="hint">Conectado ao seu Google Drive pela chave do app.</div><button class="btn" id="ch-sair" style="margin-top:10px">Desconectar este aparelho</button></div>`:''}
+  <div class="card" style="margin-top:14px"><b>Alertas do farejador no WhatsApp</b><div class="hint">Quando o farejador do servidor de uma loja encontrar um problema novo (ou o servidor parar de enviar), chega uma mensagem no seu WhatsApp. Usa o serviço gratuito CallMeBot.</div>
+   <ol class="hint" style="padding-left:18px;margin:8px 0">
+    <li>Abra <a class="link" href="https://www.callmebot.com/blog/free-api-whatsapp-messages/" target="_blank">callmebot.com (WhatsApp)</a> e siga o passo 1: salvar o número deles nos contatos e mandar a mensagem de autorização pelo WhatsApp.</li>
+    <li>Eles respondem com a sua <b>apikey</b> (um número). Cole abaixo, salve e clique em <b>Enviar teste</b>.</li></ol>
+   ${REMOTE?`<div class="grid g3" style="margin-top:6px"><div><label>Seu WhatsApp (com DDD)</label><input id="wa-fone" placeholder="Ex.: 11 99999-0000"></div><div><label>apikey do CallMeBot</label><input id="wa-key" type="password" autocomplete="off" placeholder="cole a apikey"></div>
+   <div><label>&nbsp;</label><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:0"><input type="checkbox" id="wa-ativo" style="width:auto"> Alertas ligados</label><label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:4px 0 0"><input type="checkbox" id="wa-sil" style="width:auto" checked> Silêncio das 22h às 7h</label></div></div>
+   <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="wa-salvar">Salvar alertas</button><button class="btn" id="wa-teste">Enviar teste</button><span class="hint" id="wa-st">Carregando...</span></div>`:'<div class="hint">Disponível no link oficial e no app do celular.</div>'}</div>
   <div class="toolbar" style="margin-top:16px"><div class="spacer"></div><button class="btn primary" id="s-save">Salvar configurações</button></div>`;
+  if(REMOTE){
+    const st=(t,cor)=>{const e=$('#wa-st');if(e){e.textContent=t;e.style.color=cor||''}};
+    const mostra=c=>{if(!$('#wa-fone'))return;$('#wa-fone').value=c.fone?fmtFone(c.fone.replace(/^55/,'')):'';$('#wa-key').placeholder=c.temApikey?'•••••• (salva; cole outra para trocar)':'cole a apikey';$('#wa-ativo').checked=!!c.ativo;$('#wa-sil').checked=c.silencio!==false;
+      st(c.ultimoErro?'Último erro: '+c.ultimoErro:(c.ativo?'Ligado':'Desligado')+(c.ultimoEnvio?' • último envio '+fmtDH(c.ultimoEnvio):'')+(c.fila?' • '+c.fila+' aviso(s) aguardando as 7h':''),c.ultimoErro?'#c0392b':'')};
+    gs('avisoConfig').then(mostra).catch(e=>st('Erro: '+(e.message||e),'#c0392b'));
+    const salvarWa=()=>{const d=val('wa-fone').replace(/\D/g,'');if(d&&d.length<10){alert('Informe o WhatsApp com DDD.');return Promise.reject(new Error('fone'))}
+      st('Salvando...');return gs('salvarAvisoConfig',{fone:d?(d.length<=11?'55'+d:d):'',apikey:val('wa-key').trim(),ativo:$('#wa-ativo').checked,silencio:$('#wa-sil').checked}).then(c=>{$('#wa-key').value='';mostra(c);return c})};
+    $('#wa-salvar').onclick=()=>salvarWa().then(()=>toast('Alertas salvos')).catch(e=>{if(e.message!=='fone')st('Erro: '+(e.message||e),'#c0392b')});
+    $('#wa-teste').onclick=()=>salvarWa().then(()=>{st('Enviando teste...');return gs('testarAviso')}).then(()=>{st('Teste enviado ✓ confira o WhatsApp (pode levar alguns segundos)','#1e8449');gs('avisoConfig').then(mostra)}).catch(e=>{if(e.message!=='fone')st('Erro: '+(e.message||e),'#c0392b')});
+  }
   if(GAS){let kv='',vis=false;const mostra=()=>{$('#ch-val').textContent=vis?kv:'••••••••••••'};
     const pega=()=>kv?Promise.resolve(kv):gs('chaveApp').then(k=>kv=k);
     $('#ch-ver').onclick=()=>pega().then(()=>{vis=!vis;mostra()});
