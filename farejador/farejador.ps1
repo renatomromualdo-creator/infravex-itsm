@@ -339,6 +339,7 @@ function Invoke-Analise($r, $ctxAtivos) {
 # ================= execução =================
 try {
   if (-not $Auto) {
+    try { $Host.UI.RawUI.WindowTitle = 'Farejador Infravex' } catch {}
     Clear-Host
     Write-Host ''
     Write-Host '  ╔══════════════════════════════════════╗' -ForegroundColor DarkCyan
