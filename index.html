@@ -514,8 +514,14 @@ VIEWS.dashboard=()=>{
   <div class="grid g2" style="margin-top:4px">
     <div><div class="section-t">Chamados fora do SLA</div><div class="card" style="padding:4px 8px">${foraSla.length?`<table>${foraSla.map(t=>`<tr><td>#${t.num} <a class="link" onclick="editChamado('${t.id}')">${h(t.titulo)}</a><div class="muted" style="font-size:12px">${h(lojaNome(t.lojaId))} • aberto ${fmtDT(t.abertura)}</div></td><td>${tagPrio(t.prioridade)}</td></tr>`).join('')}</table>`:'<div class="empty">Nenhum chamado fora do SLA 🎉</div>'}</div></div>
     <div><div class="section-t">Fechamentos pendentes (${compLabel(COMP)})</div><div class="card" style="padding:4px 8px">${semFech.length?`<table>${semFech.map(r=>`<tr><td>${h(lojaNome(r.l.id))}</td><td class="right"><button class="btn sm primary" onclick="go('fechamento','${r.l.id}')">Preencher</button></td></tr>`).join('')}</table>`:'<div class="empty">Todos os fechamentos preenchidos.</div>'}</div></div>
-  </div>`;
+  </div>
+  <div id="fj-alertas"></div>`;
   bindComp(VIEWS.dashboard);
+  (FJ?Promise.resolve(FJ):fjCarregar()).then(()=>{
+    const el=$('#fj-alertas');if(!el)return;const al=fjAlertas();if(!al.length)return;
+    el.innerHTML=`<div class="section-t" style="display:flex;align-items:center">${fjIcone(22)}Alertas do farejador</div><div class="card" style="padding:4px 8px"><table>${al.map(a=>`<tr><td><span class="tag ${FJ_SEV[a.sev][0]}">${FJ_SEV[a.sev][1]}</span></td><td class="grow"><b>${h(lojaNome(a.l.id))}</b><div style="font-size:13px">${h(a.txt)}</div><div class="muted" style="font-size:12px">${fmtDH(a.quando)}</div></td><td class="right"><button class="btn sm" data-fjal="${a.l.id}">Ver</button></td></tr>`).join('')}</table></div>`;
+    el.querySelectorAll('[data-fjal]').forEach(x=>x.onclick=()=>{FJLOJA=x.dataset.fjal;FJSEL='';go('farejador')});
+  }).catch(()=>{});
 };
 const kpi=(v,l,d)=>`<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d||''}</div></div>`;
 
@@ -875,13 +881,36 @@ function macNorm(m){const x=String(m||'').toUpperCase().replace(/[^0-9A-F]/g,'')
 
 /* ================== FAREJADOR DE REDE ================== */
 const FJ_INSTALAR='irm https://renatomromualdo-creator.github.io/infravex-itsm/farejador/instalar.ps1 | iex';
+const FJ_INSTALAR_SRV='irm https://renatomromualdo-creator.github.io/infravex-itsm/farejador/instalar-servidor.ps1 | iex';
+const fjOrig=f=>(f&&f.origem==='servidor')?'servidor':'notebook';
+const fjChave=lojaId=>((FJ&&FJ.chaves)||[]).find(c=>c.lojaId===lojaId);
+const fjHoras=s=>s?(Date.now()-new Date(s).getTime())/36e5:Infinity;
+/* alertas para o Painel: servidor parado ou problema novo na última farejada do servidor */
+function fjAlertas(){
+  if(!FJ)return [];
+  const out=[];
+  S.lojas.forEach(l=>{
+    const c=fjChave(l.id);if(!c)return;
+    const sv=(FJ.lojas[l.id]||[]).filter(f=>fjOrig(f)==='servidor');
+    if(!sv.length){out.push({l,sev:'medio',txt:'Servidor ainda não enviou nenhuma farejada',quando:c.criadaEm});return}
+    const u=sv[0],ant=sv[1];
+    const hs=fjHoras(u.recebidoEm||u.data);
+    if(hs>26)out.push({l,sev:'alto',txt:'Servidor sem enviar farejada há '+Math.round(hs)+' h (desligado, sem internet ou chave revogada)',quando:u.data});
+    const tits=ant?(ant.achados||[]).filter(a=>a.sev==='alto'||a.sev==='medio').map(a=>a.titulo):null;
+    (u.achados||[]).forEach(a=>{
+      const novo=!!tits&&(a.sev==='alto'||a.sev==='medio')&&!tits.includes(a.titulo);
+      if(a.sev==='alto'||novo)out.push({l,sev:a.sev,txt:a.titulo+(novo?' (novo)':''),quando:u.data});
+    });
+  });
+  return out.sort((a,b)=>(a.sev==='alto'?0:1)-(b.sev==='alto'?0:1));
+}
 const FJ_PORTAS={21:'FTP',22:'SSH',23:'Telnet',80:'HTTP',443:'HTTPS',445:'SMB',554:'RTSP',1433:'SQL Server',3306:'MySQL',3389:'RDP',5432:'PostgreSQL',5900:'VNC',8000:'Hikvision',8080:'HTTP-alt',8291:'Winbox',9100:'Impressão',34567:'DVR XMEye',37777:'DVR'};
 const fjIcone=(s=34)=>`<svg viewBox="0 0 64 64" width="${s}" height="${s}" style="vertical-align:middle;margin-right:10px;flex-shrink:0" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#027CFF"/><path d="M12 44 C12 30 19 21 30 20 L36 20 C40 20 42 23 44 26 L48 30 C50 32 49 35 46 35 L40 35 C38 41 33 46 25 46 L17 46 C14 46 12 45.5 12 44 Z" fill="#fff"/><path d="M22 21 C15 20 11 27 13 35 C18 33 22 28 22 21 Z" fill="#060B24"/><circle cx="33" cy="27" r="2" fill="#060B24"/><circle cx="47.5" cy="31" r="2.4" fill="#060B24"/><path d="M52 25 A7 7 0 0 1 52 37" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M55.5 21 A12 12 0 0 1 55.5 41" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".6"/></svg>`;
 const FJ_SEV={alto:['t-bad','Problema'],medio:['t-warn','Atenção'],info:['t-n','Info'],ok:['t-ok','Ok']};
 let FJ=null,FJLOJA='',FJSEL='';
 function fjCarregar(){
-  if(!REMOTE){try{FJ=JSON.parse(localStorage.getItem('infravex-farejos')||'null')||{redes:[],lojas:{}}}catch(e){FJ={redes:[],lojas:{}}}return Promise.resolve(FJ)}
-  return gs('farejos').then(t=>{FJ=JSON.parse(t||'{}');FJ.redes=FJ.redes||[];FJ.lojas=FJ.lojas||{};return FJ});
+  if(!REMOTE){try{FJ=JSON.parse(localStorage.getItem('infravex-farejos')||'null')||{redes:[],lojas:{}}}catch(e){FJ={redes:[],lojas:{}}}FJ.chaves=FJ.chaves||[];return Promise.resolve(FJ)}
+  return gs('farejos').then(t=>{FJ=JSON.parse(t||'{}');FJ.redes=FJ.redes||[];FJ.lojas=FJ.lojas||{};FJ.chaves=FJ.chaves||[];return FJ});
 }
 const fmtDH=s=>{if(!s)return '';const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})};
 function fjAtivo(lojaId,ap){
@@ -890,7 +919,7 @@ function fjAtivo(lojaId,ap){
 }
 VIEWS.farejador=()=>{
   if(!S.lojas.length){$('#main').innerHTML='<h1 class="page">Farejador de rede</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
-  $('#main').innerHTML=`<h1 class="page" style="display:flex;align-items:center">${fjIcone()}Farejador de rede</h1><p class="sub">Diagnóstico da rede de cada loja, feito pelo notebook na visita</p>
+  $('#main').innerHTML=`<h1 class="page" style="display:flex;align-items:center">${fjIcone()}Farejador de rede</h1><p class="sub">Diagnóstico da rede de cada loja: pelo notebook na visita e, a cada 6 horas, pelo servidor da loja</p>
   <div class="toolbar"><select id="fj-loja" style="width:auto">${lojaOptions(FJLOJA,true)}</select><div class="spacer"></div><button class="btn" id="fj-inst">Como instalar no notebook</button> <button class="btn" id="fj-atu">Atualizar</button></div>
   <div id="fj-body"><div class="empty">Carregando...</div></div>`;
   $('#fj-loja').onchange=e=>{FJLOJA=e.target.value;FJSEL='';fjRender()};
@@ -914,9 +943,9 @@ function fjRender(){
     const ls=S.lojas.map(l=>({l,f:(FJ.lojas[l.id]||[])[0]})).sort((x,y)=>(y.f?y.f.data:'').localeCompare(x.f?x.f.data:''));
     const algum=ls.some(x=>x.f);
     b.innerHTML=(algum?'':`<div class="card" style="margin-bottom:14px"><b>Nenhuma farejada ainda.</b><div class="hint">Instale o farejador no notebook e rode na próxima visita. <a class="link" id="fj-inst2">Ver como instalar</a></div></div>`)+
-    `<div class="card" style="padding:4px 8px"><table class="resp"><tr><th>Loja</th><th>Última farejada</th><th>Resultado</th><th></th></tr>${ls.map(({l,f})=>{
+    `<div class="card" style="padding:4px 8px"><table class="resp"><tr><th>Loja</th><th>Última farejada</th><th>Resultado</th><th>Servidor</th><th></th></tr>${ls.map(({l,f})=>{
       const c=s=>f?(f.achados||[]).filter(a=>a.sev===s).length:0;
-      return `<tr><td><b>${h(lojaNome(l.id))}</b></td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${f?`${c('alto')?`<span class="tag t-bad">${c('alto')} problema(s)</span> `:''}${c('medio')?`<span class="tag t-warn">${c('medio')} atenção</span> `:''}${!c('alto')&&!c('medio')?'<span class="tag t-ok">Tudo ok</span>':''}`:'<span class="muted">nunca farejada</span>'}</td><td class="right">${f?`<button class="btn sm" data-fjl="${l.id}">Ver</button>`:''}</td></tr>`}).join('')}</table></div>`;
+      return `<tr><td><b>${h(lojaNome(l.id))}</b></td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${f?`${c('alto')?`<span class="tag t-bad">${c('alto')} problema(s)</span> `:''}${c('medio')?`<span class="tag t-warn">${c('medio')} atenção</span> `:''}${!c('alto')&&!c('medio')?'<span class="tag t-ok">Tudo ok</span>':''}`:'<span class="muted">nunca farejada</span>'}</td><td>${fjSrvTag(l.id)}</td><td class="right"><button class="btn sm" data-fjl="${l.id}">Ver</button></td></tr>`}).join('')}</table></div>`;
     b.querySelectorAll('[data-fjl]').forEach(x=>x.onclick=()=>{FJLOJA=x.dataset.fjl;FJSEL='';$('#fj-loja').value=FJLOJA;fjRender()});
     if($('#fj-inst2'))$('#fj-inst2').onclick=fjInstalar;
     return;
@@ -924,8 +953,9 @@ function fjRender(){
   const lista=FJ.lojas[FJLOJA]||[];
   const redes=FJ.redes.filter(r=>r.lojaId===FJLOJA);
   const redesHtml=redes.length?`<div class="card" style="margin-top:14px"><b>Redes vinculadas a esta loja</b><div class="hint">O farejador reconhece a loja pelo roteador (MAC do gateway).</div>${redes.map(r=>`<div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><code>${h(r.gwMac)}</code><span class="muted">${h(r.gateway)}${r.ssid?' • Wi-Fi '+h(r.ssid):''} • desde ${fmtDH(r.em)}</span><button class="btn sm" data-fjdes="${h(r.gwMac)}">Desvincular</button></div>`).join('')}</div>`:'';
-  if(!lista.length){b.innerHTML=`<div class="card"><div class="empty">Esta loja ainda não foi farejada. <a class="link" id="fj-inst2">Ver como instalar</a></div></div>${redesHtml}`;if($('#fj-inst2'))$('#fj-inst2').onclick=fjInstalar;fjBindRedes();return}
-  const i=Math.max(0,lista.findIndex(f=>f.id===FJSEL));const f=lista[i],ant=lista[i+1];
+  const srvHtml=fjSrvCard(FJLOJA);
+  if(!lista.length){b.innerHTML=`<div class="card"><div class="empty">Esta loja ainda não foi farejada. <a class="link" id="fj-inst2">Ver como instalar no notebook</a></div></div>${srvHtml}${redesHtml}`;if($('#fj-inst2'))$('#fj-inst2').onclick=fjInstalar;fjBindRedes();fjBindSrv();return}
+  const i=Math.max(0,lista.findIndex(f=>f.id===FJSEL));const f=lista[i],ant=lista.slice(i+1).find(x=>fjOrig(x)===fjOrig(f));
   const net=f.internet||{},gw=net.gw||{},ext=net.ext||{},w=f.wifi||null,r=f.rede||{};
   const dnsMs=(net.dns||[]).filter(d=>d.ms!=null).map(d=>d.ms);
   const aps=f.aparelhos||[];
@@ -933,13 +963,13 @@ function fjRender(){
   const novos=ant?aps.filter(a=>a.mac&&!a.aleatorio&&!fixos(ant.aparelhos).includes(a.mac)):[];
   const sumiram=ant?(ant.aparelhos||[]).filter(a=>a.mac&&!a.aleatorio&&!fixos(aps).includes(a.mac)):[];
   const apNome=a=>a.nome?`${h(a.nome)} (${h(a.ip)})`:h(a.ip);
-  b.innerHTML=`<div class="toolbar" style="margin-top:0"><label style="margin:0">Farejada</label><select id="fj-sel" style="width:auto">${lista.map(x=>`<option value="${x.id}" ${x.id===f.id?'selected':''}>${fmtDH(x.data)}</option>`).join('')}</select><div class="spacer"></div><button class="btn primary" id="fj-ch">Abrir chamado com este diagnóstico</button> <button class="btn sm danger" id="fj-del">Excluir</button></div>
-  <p class="hint" style="margin:-6px 0 12px">Notebook ${h(f.notebook||'')} • ${h(r.tipo||'')} ${h(r.ip||'')}/${h(r.prefixo||'')} • gateway ${h(r.gateway||'')} • DNS ${h((r.dns||[]).join(', '))} • ${f.duracao||'?'} s${w&&w.ssid?` • Wi-Fi <b>${h(w.ssid)}</b>, sinal ${w.sinal}%, canal ${w.canal} (${h(w.banda||'')}), ${h(w.auth||'')}`:''}</p>
-  <div class="grid g4" style="margin-bottom:14px">${kpi(ext.med!=null?ext.med+' ms':'—','Internet',ext.med!=null?`perda ${ext.perda}% • jitter ${ext.jitter??'—'} ms`:'ping bloqueado')}${kpi(net.down!=null?net.down+' Mbps':'—','Download','teste de 10 s')}${kpi(gw.med!=null?gw.med+' ms':'—','Roteador',`perda ${gw.perda??'—'}%`)}${kpi(aps.length,'Aparelhos',ant?`${novos.length} novo(s) • ${sumiram.length} sumiu(ram)`:'primeira farejada')}</div>
+  b.innerHTML=`<div class="toolbar" style="margin-top:0"><label style="margin:0">Farejada</label><select id="fj-sel" style="width:auto">${lista.map(x=>`<option value="${x.id}" ${x.id===f.id?'selected':''}>${fmtDH(x.data)} • ${fjOrig(x)}</option>`).join('')}</select><div class="spacer"></div><button class="btn primary" id="fj-ch">Abrir chamado com este diagnóstico</button> <button class="btn sm danger" id="fj-del">Excluir</button></div>
+  <p class="hint" style="margin:-6px 0 12px">${fjOrig(f)==='servidor'?'Servidor':'Notebook'} ${h(f.notebook||'')} • ${h(r.tipo||'')} ${h(r.ip||'')}/${h(r.prefixo||'')} • gateway ${h(r.gateway||'')} • DNS ${h((r.dns||[]).join(', '))} • ${f.duracao||'?'} s${w&&w.ssid?` • Wi-Fi <b>${h(w.ssid)}</b>, sinal ${w.sinal}%, canal ${w.canal} (${h(w.banda||'')}), ${h(w.auth||'')}`:''}</p>
+  <div class="grid g4" style="margin-bottom:14px">${kpi(ext.med!=null?ext.med+' ms':'—','Internet',ext.med!=null?`perda ${ext.perda}% • jitter ${ext.jitter??'—'} ms`:'ping bloqueado')}${kpi(net.down!=null?net.down+' Mbps':'—','Download',f.download===false?'medido só de madrugada':'teste de 10 s')}${kpi(gw.med!=null?gw.med+' ms':'—','Roteador',`perda ${gw.perda??'—'}%`)}${kpi(aps.length,'Aparelhos',ant?`${novos.length} novo(s) • ${sumiram.length} sumiu(ram)`:'primeira farejada')}</div>
   <div class="card"><b>Diagnóstico</b>${(f.achados||[]).map(a=>`<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)"><span class="tag ${FJ_SEV[a.sev][0]}" style="min-width:72px;text-align:center">${FJ_SEV[a.sev][1]}</span><div><b>${h(a.titulo)}</b>${a.det?`<div class="muted" style="font-size:13px">${h(a.det)}</div>`:''}${a.sug?`<div style="font-size:13px;margin-top:2px">→ ${h(a.sug)}</div>`:''}</div></div>`).join('')}</div>
   ${ant&&(novos.length||sumiram.length)?`<div class="card" style="margin-top:14px"><b>Mudanças desde ${fmtDH(ant.data)}</b>${novos.length?`<div style="margin-top:6px"><span class="tag t-b">Novos</span> ${novos.map(apNome).join(', ')}</div>`:''}${sumiram.length?`<div style="margin-top:6px"><span class="tag t-warn">Sumiram</span> ${sumiram.map(apNome).join(', ')}</div>`:''}</div>`:''}
   <div class="card" style="margin-top:14px;padding:4px 8px"><table class="resp"><tr><th>IP</th><th>Nome</th><th>MAC</th><th>Tipo provável</th><th>Portas abertas</th><th>Cadastro</th></tr>${aps.map((a,k)=>{const at=fjAtivo(FJLOJA,a);return `<tr><td><b>${h(a.ip)}</b>${a.ip===r.gateway?' <span class="tag t-n">gateway</span>':''}</td><td>${h(a.nome||'')}</td><td class="muted"><code style="font-size:12px;white-space:nowrap">${h(a.mac||'')}</code></td><td>${h(a.tipo||'')}</td><td class="muted" style="font-size:12px">${(a.portas||[]).map(p=>FJ_PORTAS[p]||p).join(', ')}</td><td>${at?`<span class="tag t-ok">✓ ${h(at.nome)}</span>`:a.aleatorio?'<span class="muted">celular</span>':`<button class="btn sm" data-fjcad="${k}">Cadastrar</button>`}</td></tr>`}).join('')}</table></div>
-  ${redesHtml}`;
+  ${srvHtml}${redesHtml}`;
   $('#fj-sel').onchange=e=>{FJSEL=e.target.value;fjRender()};
   b.querySelectorAll('[data-fjcad]').forEach(x=>x.onclick=()=>{const a=aps[+x.dataset.fjcad];const tp=TIPOS_ATIVO.includes(a.tipo)?a.tipo:(a.tipo==='Celular / pessoal'?'Outro':'PC / Caixa');editAtivo(null,{lojaId:FJLOJA,tipo:tp,nome:a.nome||'',ip:a.ip,mac:a.mac||''})});
   $('#fj-ch').onclick=()=>{
@@ -951,7 +981,46 @@ function fjRender(){
     const done=()=>{FJ.lojas[FJLOJA]=(FJ.lojas[FJLOJA]||[]).filter(x=>x.id!==f.id);FJSEL='';fjRender()};
     if(!REMOTE){const d=JSON.parse(localStorage.getItem('infravex-farejos')||'{"redes":[],"lojas":{}}');d.lojas[FJLOJA]=(d.lojas[FJLOJA]||[]).filter(x=>x.id!==f.id);localStorage.setItem('infravex-farejos',JSON.stringify(d));return done()}
     gs('excluirFarejo',FJLOJA,f.id).then(done).catch(e=>alert('Erro: '+(e.message||e)))};
-  fjBindRedes();
+  fjBindRedes();fjBindSrv();
+}
+function fjSrvTag(lojaId){
+  const c=fjChave(lojaId);if(!c)return '<span class="muted">—</span>';
+  if(!c.ultimoUso)return '<span class="tag t-warn">aguardando 1º envio</span>';
+  return fjHoras(c.ultimoUso)>26?`<span class="tag t-bad">parado desde ${fmtDH(c.ultimoUso)}</span>`:'<span class="tag t-ok">ativo</span>';
+}
+function fjSrvCard(lojaId){
+  const c=fjChave(lojaId);
+  const info=c?`Chave criada em ${fmtDH(c.criadaEm)}${c.ultimoUso?` • último envio ${fmtDH(c.ultimoUso)}${c.host?' de '+h(c.host):''}`:' • ainda sem envio'}. A chave só envia farejadas desta loja: não lê chamados, documentação nem outros clientes.`
+    :'Instale o farejador no servidor da loja (pelo AnyDesk) para farejar sozinho a cada 6 horas e avisar no Painel quando algo mudar. A chave é exclusiva desta loja e só serve para enviar farejadas.';
+  return `<div class="card" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Servidor da loja</b> ${fjSrvTag(lojaId)}<div style="flex:1"></div>${c?'<button class="btn sm" id="fj-srv-nova">Gerar nova chave</button> <button class="btn sm danger" id="fj-srv-rev">Revogar</button>':'<button class="btn sm primary" id="fj-srv-nova">Gerar chave do servidor</button>'}</div><div class="hint" style="margin-top:6px">${info}</div></div>`;
+}
+function fjBindSrv(){
+  const nova=$('#fj-srv-nova'),rev=$('#fj-srv-rev');
+  if(nova)nova.onclick=()=>{
+    if(fjChave(FJLOJA)&&!confirm('Gerar uma nova chave? A chave atual para de funcionar e o servidor precisa receber a nova (rode o instalador de novo).'))return;
+    const mostrar=k=>{FJ.chaves=(FJ.chaves||[]).filter(c=>c.lojaId!==FJLOJA).concat([{lojaId:FJLOJA,criadaEm:new Date().toISOString(),ultimoUso:'',host:''}]);if(!REMOTE)localStorage.setItem('infravex-farejos',JSON.stringify(FJ));fjRender();fjInstalarSrv(k)};
+    if(!REMOTE)return mostrar('fs_'+Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join(''));
+    nova.disabled=true;gs('novaChaveServidor',FJLOJA).then(mostrar).catch(e=>{nova.disabled=false;alert('Erro: '+(e.message||e))});
+  };
+  if(rev)rev.onclick=()=>{
+    if(!confirm('Revogar a chave do servidor desta loja? O farejador do servidor para de enviar até receber uma chave nova.'))return;
+    const done=()=>{FJ.chaves=(FJ.chaves||[]).filter(c=>c.lojaId!==FJLOJA);if(!REMOTE)localStorage.setItem('infravex-farejos',JSON.stringify(FJ));fjRender()};
+    if(!REMOTE)return done();
+    gs('revogarChaveServidor',FJLOJA).then(done).catch(e=>alert('Erro: '+(e.message||e)));
+  };
+}
+function fjInstalarSrv(k){
+  const code='flex:1;font-size:12px;word-break:break-all;background:#f1f5f9;padding:8px;border-radius:6px';
+  modal('Farejador no servidor: '+lojaNome(FJLOJA),`<div style="display:flex;align-items:center;margin-bottom:12px">${fjIcone(40)}<div><b>Chave do servidor desta loja</b><div class="hint">Ela aparece só agora. Se perder, gere uma nova.</div></div></div>
+   <div style="display:flex;gap:8px;margin-bottom:12px"><code style="${code}">${h(k)}</code><button class="btn sm primary" id="fj-k-cop">Copiar chave</button></div>
+   <ol style="padding-left:18px;line-height:1.7;margin:0">
+   <li>Acesse o servidor pelo AnyDesk e abra o <b>PowerShell como Administrador</b> (botão direito no menu Iniciar → Terminal ou PowerShell (Admin)).</li>
+   <li>Cole este comando e tecle Enter:<div style="display:flex;gap:8px;margin:6px 0"><code style="${code}">${h(FJ_INSTALAR_SRV)}</code><button class="btn sm" id="fj-s-cop">Copiar</button></div></li>
+   <li>Quando pedir, cole a <b>chave</b> acima (o texto não aparece enquanto cola) e confirme a loja.</li>
+   <li>Pronto: ele roda sozinho às 03h, 09h, 15h e 21h, sem janela. A primeira farejada aparece aqui em 1 a 2 minutos.</li></ol>
+   <p class="hint" style="margin-top:12px">Precisa de Windows Server 2012 R2 / Windows 8.1 ou mais novo. Para atualizar, trocar a chave ou remover, rode o mesmo comando de novo. Revogar a chave aqui no app desliga o envio na hora.</p>`);
+  $('#fj-k-cop').onclick=()=>navigator.clipboard.writeText(k).then(()=>{$('#fj-k-cop').textContent='Copiada ✓'}).catch(()=>alert('Selecione a chave e copie manualmente.'));
+  $('#fj-s-cop').onclick=()=>navigator.clipboard.writeText(FJ_INSTALAR_SRV).then(()=>{$('#fj-s-cop').textContent='Copiado ✓'}).catch(()=>alert('Selecione o comando e copie manualmente.'));
 }
 function fjBindRedes(){
   document.querySelectorAll('[data-fjdes]').forEach(x=>x.onclick=()=>{if(!confirm('Desvincular esta rede? Na próxima farejada nela, o farejador vai perguntar a loja de novo.'))return;
