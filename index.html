@@ -171,6 +171,7 @@ tr:last-child td{border-bottom:0}
 .enc.ok{background:#f0fdf4;border-color:#bbf7d0;border-left-color:#22c55e}
 .enc .enc-lista{margin-top:4px;font-size:12px}
 .enc .btn{margin-left:8px;padding:4px 10px}
+.env-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;max-width:210mm;margin:0 auto 8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px}
 .rpt.rch table.lst{width:100%;border-collapse:collapse}
 .rpt.rch table.lst th{font-size:10px;padding:5px 6px;text-align:left;text-transform:uppercase}
 .rpt.rch table.lst td{font-size:11px;padding:5px 6px;vertical-align:top;border-top:1px solid #e2e8f0}
@@ -644,7 +645,7 @@ VIEWS.fechamento=(lojaId)=>{
      <div style="margin-top:14px"><b>Cobranças extras</b><div class="hint">Além do contrato e das visitas cobráveis dos chamados</div><div id="extras" style="margin-top:8px"></div><button class="btn sm" id="addx">+ Adicionar item</button></div>
    </div>
   </div>
-  <div class="toolbar" style="margin-top:16px"><div class="spacer"></div><button class="btn primary" id="salvarF">Salvar fechamento</button></div>`;
+  <div class="toolbar" style="margin-top:16px"><div class="spacer"></div>${REMOTE?(()=>{const u=enviosRel(FLOJA,COMP).slice(-1)[0];return `${u?`<span class="hint">✓ relatório enviado em ${fmtDH(u.em)}</span>`:''}<button class="btn" id="envF">✉ Salvar e enviar ao cliente</button>`})():''}<button class="btn primary" id="salvarF">Salvar fechamento</button></div>`;
   let extras=JSON.parse(JSON.stringify(f.extras||[]));
   const drawX=()=>{$('#extras').innerHTML=extras.map((e,i)=>`<div style="display:grid;grid-template-columns:1fr 120px 30px;gap:6px;margin-bottom:6px"><input data-i="${i}" data-k="desc" value="${h(e.desc)}" placeholder="Descrição"><input data-i="${i}" data-k="valor" type="number" step="0.01" value="${h(e.valor)}" placeholder="R$"><button class="btn sm" data-del="${i}">×</button></div>`).join('');
     $('#extras').querySelectorAll('input').forEach(inp=>inp.oninput=()=>extras[inp.dataset.i][inp.dataset.k]=inp.value);
@@ -660,10 +661,12 @@ VIEWS.fechamento=(lojaId)=>{
     $('#ptx').value=ant.prevTexto||'';$('#att').value=ant.atencao||'';$('#aca').value=ant.acao||'';$('#rec').value=ant.recomendacoes||'';
     toast(`Copiado de ${compLabel(ant.comp)}. Revise e clique em Salvar fechamento`);
   };
+  if($('#envF'))$('#envF').onclick=()=>{$('#salvarF').onclick();enviarRelDialog(FLOJA,COMP)};
   $('#salvarF').onclick=()=>{
     const n={recursos:Object.fromEntries(RECURSOS.map((r,i)=>[r,val('r'+i)])),prevStatus:val('pst'),prevTexto:val('ptx'),atencao:val('att'),acao:val('aca'),recomendacoes:val('rec'),extras:extras.filter(e=>e.desc||e.valor)};
     const antes=mesEncerrado(COMP);
-    if(m.f)Object.assign(m.f,n);else S.fechamentos.push({id:uid(),lojaId:FLOJA,comp:COMP,...n});
+    const ex=S.fechamentos.find(x=>x.lojaId===FLOJA&&x.comp===COMP);
+    if(ex)Object.assign(ex,n);else S.fechamentos.push({id:uid(),lojaId:FLOJA,comp:COMP,...n});
     save();
     const cur=`${today.getFullYear()}-${pad(today.getMonth()+1)}`;
     if(!antes&&mesEncerrado(COMP)&&COMP===prevMonth(cur))toast(`Fechamento salvo. Todas as lojas fechadas: ${compLabel(COMP)} encerrado, o app passa a abrir em ${compLabel(cur)}.`,5000);
@@ -701,11 +704,12 @@ VIEWS.relatorios=(lojaId)=>{
     <h1 class="page">Relatório mensal</h1><p class="sub">Resumo Mensal de TI — gerado a partir dos chamados e do fechamento. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
     <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" id="r-print">Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
     ${statusEncerramento(COMP)}
-    <div class="report-wrap">${ids.map(id=>`<div class="rpt-pg">${relatorio(id,COMP)}</div>`).join('')}</div>`;
+    <div class="report-wrap">${ids.map(id=>`${REMOTE?barEnvio(id,COMP):''}<div class="rpt-pg">${relatorio(id,COMP)}</div>`).join('')}</div>`;
     fitReports();
     prepararImpressao();setTimeout(prepararImpressao,400);
     bindComp(()=>{RDE=RATE='';VIEWS.relatorios()});
     $('#r-print').onclick=()=>window.print();
+    document.querySelectorAll('[data-env]').forEach(b=>b.onclick=()=>enviarRelDialog(b.dataset.env,COMP));
     bindEnc();
   }
   $('#rtipo').onchange=e=>{RTIPO=e.target.value;VIEWS.relatorios()};
@@ -714,7 +718,9 @@ VIEWS.relatorios=(lojaId)=>{
 function statusEncerramento(c){
   const cur=`${today.getFullYear()}-${pad(today.getMonth()+1)}`;
   if(c!==prevMonth(cur))return '<div id="enc-status"></div>';
-  if(mesEncerrado(c))return `<div id="enc-status" class="enc ok no-print"><b>✓ Mês ${compLabel(c)} encerrado</b> (todas as lojas com fechamento). O app passa a abrir em ${compLabel(cur)}. <button class="btn" id="enc-ir">Ir para ${compLabel(cur)}</button></div>`;
+  const semEnv=lojasOp().filter(l=>!enviosRel(l.id,c).length).map(l=>h(lojaNome(l.id)));
+  const envTxt=REMOTE?`<div class="enc-lista">Relatórios enviados por e-mail: ${lojasOp().length-semEnv.length} de ${lojasOp().length}${semEnv.length?' • falta enviar: '+semEnv.join(' • '):' ✓'}</div>`:'';
+  if(mesEncerrado(c))return `<div id="enc-status" class="enc ok no-print"><b>✓ Mês ${compLabel(c)} encerrado</b> (todas as lojas com fechamento). O app passa a abrir em ${compLabel(cur)}. <button class="btn" id="enc-ir">Ir para ${compLabel(cur)}</button>${envTxt}</div>`;
   const falta=pendenciasMes(c).map(l=>h(lojaNome(l.id)));
   return `<div id="enc-status" class="enc no-print"><b>Encerramento de ${compLabel(c)}:</b> ${lojasOp().length-falta.length} de ${lojasOp().length} lojas com fechamento salvo. O app continua abrindo em ${compLabel(c)} até todas estarem fechadas.<div class="enc-lista">Falta o fechamento de: ${falta.join(' • ')}</div></div>`;
 }
@@ -841,6 +847,118 @@ function relatorio(lojaId,c){
   </div>`;
 }
 
+/* ================== RELATÓRIO POR E-MAIL ================== */
+const EMAIL_PADRAO={de:'',nome:'Infravex Tecnologia',copia:true,
+  assunto:'Resumo Mensal de TI — {cliente} • {loja} — {competencia}',
+  msg:'Olá{contato},\n\nSegue em anexo o Resumo Mensal de TI da unidade {loja}, referente a {competencia}.\n\nQualquer dúvida, fico à disposição.\n\nAtenciosamente,'};
+const emailCfg=()=>Object.assign({},EMAIL_PADRAO,S.config.email||{});
+const enviosRel=(lojaId,comp)=>(S.envios||[]).filter(e=>e.lojaId===lojaId&&e.comp===comp);
+let _libsPdf=null;
+function carregarLibsPdf(){
+  if(window.html2canvas&&window.jspdf)return Promise.resolve();
+  if(_libsPdf)return _libsPdf;
+  const js=src=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('não foi possível carregar o gerador de PDF (sem internet?)'));document.head.appendChild(s)});
+  _libsPdf=Promise.all([js('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'),js('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js')]).catch(e=>{_libsPdf=null;throw e});
+  return _libsPdf;
+}
+/* Gera um PDF A4 a partir do HTML de um relatório e devolve em base64.
+   umaPagina: reduz para caber em 1 página (Resumo mensal). Senão quebra em páginas no fim das linhas. */
+async function htmlParaPdf(html,umaPagina){
+  await carregarLibsPdf();
+  const box=document.createElement('div');box.style.cssText='position:fixed;left:-12000px;top:0;width:794px;background:#fff';
+  box.innerHTML=html;document.body.appendChild(box);
+  const r=box.firstElementChild;r.style.zoom='1';r.style.minHeight='0';r.style.margin='0';r.style.boxShadow='none';
+  try{
+    await Promise.all([...box.querySelectorAll('img')].map(i=>i.complete?0:new Promise(ok=>{i.onload=i.onerror=ok})));
+    const esc=2;
+    const cv=await html2canvas(r,{scale:esc,backgroundColor:'#ffffff',useCORS:true,logging:false});
+    const pdf=new window.jspdf.jsPDF({unit:'mm',format:'a4',compress:true});
+    const pxmm=cv.width/210;
+    if(umaPagina){
+      let w=210,hh=cv.height/pxmm;if(hh>297){w=210*297/hh;hh=297}
+      pdf.addImage(cv.toDataURL('image/jpeg',0.9),'JPEG',(210-w)/2,0,w,hh);
+    }else{
+      const M=8,pag=(297-2*M)*pxmm,top=r.getBoundingClientRect().top;
+      const cortes=[...r.querySelectorAll('tr,h3,.kp,.box,.cats,.hd')].map(e=>(e.getBoundingClientRect().bottom-top)*esc).sort((a,b)=>a-b);
+      let ini=0,prim=true;
+      while(ini<cv.height-4){
+        let fim=Math.min(cv.height,ini+pag);
+        if(fim<cv.height){const c=cortes.filter(y=>y>ini+pag*0.3&&y<=ini+pag).pop();if(c)fim=Math.ceil(c)}
+        const pc=document.createElement('canvas');pc.width=cv.width;pc.height=fim-ini;
+        const g=pc.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,pc.width,pc.height);g.drawImage(cv,0,ini,cv.width,fim-ini,0,0,cv.width,fim-ini);
+        if(!prim)pdf.addPage();
+        pdf.addImage(pc.toDataURL('image/jpeg',0.9),'JPEG',0,prim?0:M,210,(fim-ini)/pxmm);
+        prim=false;ini=fim;
+      }
+    }
+    return pdf.output('datauristring').split(',')[1];
+  }finally{box.remove()}
+}
+function nomeArqRel(l,comp,tipo){
+  const s=x=>String(x||'').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  const cl=cliente(l.clienteId);
+  return `${tipo==='chamados'?'Relatorio-de-Chamados':'Resumo-Mensal-TI'}_${s(cl&&cl.nome)}_${s(l.nome)}_${comp}.pdf`;
+}
+function assinaturaEmail(){const e=empresa(),cf=emailCfg();return [cf.nome||e.razao,fmtFone(e.telefone),cf.de||e.email].filter(Boolean)}
+function corpoEmailHtml(txt){
+  const a=assinaturaEmail();
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">${h(txt).replace(/\n/g,'<br>')}<br><br><div style="border-top:3px solid #027CFF;padding-top:8px;font-size:13px;color:#334155"><b style="color:#060B24">${h(a[0]||'')}</b><br>${a.slice(1).map(h).join(' • ')}</div></div>`;
+}
+function baixarPdf(b64,nome){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],{type:'application/pdf'}));a.download=nome;document.body.appendChild(a);a.click();a.remove()}
+function barEnvio(id,comp){
+  const u=enviosRel(id,comp).slice(-1)[0];
+  return `<div class="env-bar no-print"><b>${h(lojaNome(id))}</b><span class="muted">${u?`✓ enviado em ${fmtDH(u.em)} para ${h(u.para)}`:'ainda não enviado por e-mail'}</span><div class="spacer"></div><button class="btn sm${u?'':' primary'}" data-env="${id}">✉ ${u?'Enviar de novo':'Enviar por e-mail'}</button></div>`;
+}
+function enviarRelDialog(lojaId,comp){
+  if(!REMOTE){alert('O envio por e-mail funciona no link oficial e no app do celular.');return}
+  const l=loja(lojaId);if(!l)return;
+  const cl=cliente(l.clienteId),cf=emailCfg();
+  const temF=!!metricas(lojaId,comp).f;
+  const nCh=chamadosPeriodo(lojaId,compIni(comp),compFim(comp)).length;
+  const nome1=String(cl&&cl.contato||'').trim().split(/\s+/)[0];
+  const sub=t=>String(t||'').replace(/\{cliente\}/g,cl&&cl.nome||'').replace(/\{loja\}/g,l.nome||'').replace(/\{competencia\}/g,compLabel(comp)).replace(/\{contato\}/g,nome1?' '+nome1:'');
+  const ult=enviosRel(lojaId,comp).slice(-1)[0];
+  modal('Enviar relatório por e-mail',`
+   ${ult?`<div class="hint" style="background:#fffbeb;border:1px solid #f59e0b;border-radius:6px;padding:8px 10px;margin-bottom:10px">Já enviado em ${fmtDH(ult.em)} para ${h(ult.para)}.</div>`:''}
+   ${temF?'':`<div class="hint" style="color:#c0392b;margin-bottom:10px">Esta loja ainda não tem fechamento salvo em ${compLabel(comp)}: o relatório sai com campos "não informado".</div>`}
+   <div><label>Para</label><input id="em-para" value="${h(l.emailRel||cl&&cl.email||'')}" placeholder="email@cliente.com.br (separe vários com vírgula)"></div>
+   <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0 0"><input type="checkbox" id="em-lembrar" style="width:auto" checked> Guardar como e-mail de relatórios desta loja</label>
+   <div style="margin-top:10px"><label>Cópia (opcional)</label><input id="em-cc" placeholder="outro@cliente.com.br"></div>
+   <div style="margin-top:10px"><label>Assunto</label><input id="em-ass" value="${h(sub(cf.assunto))}"></div>
+   <div style="margin-top:10px"><label>Mensagem</label><textarea id="em-msg" style="min-height:150px">${h(sub(cf.msg))}</textarea><div class="hint">A assinatura (${h(assinaturaEmail().join(' • '))}) entra no final.</div></div>
+   <div style="margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:10px 12px"><b>Anexos</b>
+     <div style="margin-top:6px">📄 ${h(nomeArqRel(l,comp,'mensal'))} <a class="link" id="em-ver1" style="font-size:13px">baixar para conferir</a></div>
+     ${nCh?`<label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:6px 0 0;flex-wrap:wrap"><input type="checkbox" id="em-ch" style="width:auto"> Anexar também o Relatório de chamados (${nCh} ${nCh>1?'chamados':'chamado'}) <a class="link" id="em-ver2" style="font-size:13px">baixar para conferir</a></label>`:''}
+   </div>
+   <div class="hint" style="margin-top:10px">De: <b>${h(cf.nome)} &lt;${h(cf.de||'sua conta Google')}&gt;</b> • ${cf.copia?'você recebe uma cópia oculta':'sem cópia para você'} • <a class="link" id="em-cfg">alterar</a></div>
+   <div class="hint" id="em-st" style="margin-top:8px"></div>`,()=>{enviar();return false},'Enviar');
+  const pdfs={};
+  const gerar=tipo=>pdfs[tipo]||(pdfs[tipo]=htmlParaPdf(tipo==='mensal'?relatorio(lojaId,comp):relChamados(lojaId,compIni(comp),compFim(comp)),tipo==='mensal').catch(e=>{delete pdfs[tipo];throw e}));
+  const st=(t,cor)=>{const e=$('#em-st');if(e){e.textContent=t;e.style.color=cor||''}};
+  st('Preparando o PDF...');
+  gerar('mensal').then(()=>st('PDF pronto.')).catch(e=>st('Erro ao gerar o PDF: '+(e.message||e),'#c0392b'));
+  const ver=tipo=>gerar(tipo).then(b=>baixarPdf(b,nomeArqRel(l,comp,tipo))).catch(e=>alert(e.message||e));
+  $('#em-ver1').onclick=()=>ver('mensal');
+  if($('#em-ver2'))$('#em-ver2').onclick=e=>{e.preventDefault();ver('chamados')};
+  $('#em-cfg').onclick=()=>{closeModal();go('config')};
+  const enviar=async()=>{
+    const para=val('em-para');if(!para){alert('Informe o e-mail do cliente.');return}
+    const b=$('#msave');b.disabled=true;
+    try{
+      const tipos=['mensal'].concat($('#em-ch')&&$('#em-ch').checked?['chamados']:[]);
+      st('Gerando o PDF...');
+      const anexos=[];for(const t of tipos)anexos.push({nome:nomeArqRel(l,comp,t),b64:await gerar(t)});
+      st('Enviando...');
+      const msg=val('em-msg');
+      const r=await gs('enviarRelatorio',{de:cf.de,nome:cf.nome,copia:cf.copia,para,cc:val('em-cc'),assunto:val('em-ass'),texto:msg+'\n\n'+assinaturaEmail().join('\n'),html:corpoEmailHtml(msg),anexos});
+      if($('#em-lembrar').checked&&para!==(l.emailRel||''))l.emailRel=para;
+      (S.envios=S.envios||[]).push({id:uid(),lojaId,comp,tipos,em:r.em,para:r.para});
+      save();closeModal();toast('Relatório enviado para '+r.para,3500);
+      if(VIEW==='relatorios')VIEWS.relatorios();
+    }catch(e){b.disabled=false;st('Erro: '+(e.message||e),'#c0392b')}
+  };
+}
+
 /* ================== CLIENTES E LOJAS ================== */
 VIEWS.clientes=()=>{
   $('#main').innerHTML=`<h1 class="page">Clientes e lojas</h1><p class="sub">Cada cliente pode ter várias unidades, cada uma com seu contrato</p>
@@ -882,10 +1000,11 @@ function editLoja(id,clienteId){
    <div><label>Nome da unidade</label><input id="l-nome" value="${h(l.nome)}" placeholder="Ex.: Pinheiros"></div><div><label>Endereço</label><input id="l-end" value="${h(l.endereco)}"></div>
    <div><label>Razão social</label><input id="l-raz" value="${h(l.razaoSocial)}"></div><div><label>CNPJ</label><input id="l-cnpj" value="${h(fmtCNPJ(l.cnpj))}" inputmode="numeric"></div>
    <div><label>Valor do contrato mensal (R$)</label><input type="number" step="0.01" id="l-val" value="${h(l.valorContrato)}"></div>
-   <div><label>Valor da visita adicional (R$)</label><input type="number" step="0.01" id="l-vis" value="${h(l.valorVisita)}"></div></div>
+   <div><label>Valor da visita adicional (R$)</label><input type="number" step="0.01" id="l-vis" value="${h(l.valorVisita)}"></div>
+   <div style="grid-column:1/-1"><label>E-mail para relatórios</label><input id="l-mail" value="${h(l.emailRel)}" placeholder="Ex.: financeiro@cliente.com.br (separe vários com vírgula)"><div class="hint">Para onde vai o relatório mensal. Vazio = usa o e-mail do cliente.</div></div></div>
    ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="l-del">Excluir loja</button></div>`:''}`,()=>{
     if(!val('l-nome')){alert('Informe o nome.');return false}
-    const n={nome:val('l-nome'),endereco:val('l-end'),razaoSocial:val('l-raz'),cnpj:val('l-cnpj').replace(/\D/g,''),valorContrato:+val('l-val')||0,valorVisita:+val('l-vis')||0};
+    const n={nome:val('l-nome'),endereco:val('l-end'),razaoSocial:val('l-raz'),cnpj:val('l-cnpj').replace(/\D/g,''),valorContrato:+val('l-val')||0,valorVisita:+val('l-vis')||0,emailRel:val('l-mail')};
     if(id)Object.assign(l,n);else S.lojas.push({id:uid(),clienteId,...n});save();VIEWS.clientes();
   });
   if(id)$('#l-del').onclick=()=>{if(S.chamados.some(t=>t.lojaId===id))return alert('Esta loja tem chamados registrados; não pode ser excluída.');if(confirm('Excluir loja?')){S.lojas=S.lojas.filter(x=>x.id!==id);S.fechamentos=S.fechamentos.filter(f=>f.lojaId!==id);S.ativos=S.ativos.filter(a=>a.lojaId!==id);save();closeModal();VIEWS.clientes()}};
@@ -1715,6 +1834,8 @@ VIEWS.config=()=>{
   </div>
   <div class="card" style="margin-top:14px"><b>Dados da empresa (orçamentos)</b><div class="hint">Aparecem no rodapé e no campo de pagamento das propostas.</div>
    <div class="grid g3" style="margin-top:12px">${(()=>{const e=empresa();return [['razao','Razão social'],['cnpj','CNPJ'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['pix','Chave Pix']].map(([k,l])=>`<div><label>${l}</label><input id="emp-${k}" value="${h(k==='cnpj'||k==='pix'?fmtDoc(e[k]):k==='telefone'?fmtFone(e[k]):e[k])}"></div>`).join('')})()}</div></div>
+  <div class="card" style="margin-top:14px"><b>E-mail dos relatórios</b><div class="hint">Envio do Resumo mensal em PDF direto para o cliente (Relatórios ou Fechamento → ✉).</div>
+   ${REMOTE?`<div id="em-box" style="margin-top:10px"><div class="hint">Carregando...</div></div>`:'<div class="hint" style="margin-top:8px">Disponível no link oficial e no app do celular.</div>'}</div>
   ${GAS?`<div class="card" style="margin-top:14px"><b>App no celular</b><div class="hint">Abra <a class="link" href="${APP_URL}" target="_blank">${APP_URL}</a> no Chrome do celular, toque em ⋮ → Instalar app e digite a chave abaixo na primeira vez.</div>
    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><code id="ch-val" style="font-size:14px;word-break:break-all">••••••••••••</code>
    <button class="btn" id="ch-ver">👁</button><button class="btn" id="ch-cop">Copiar chave</button><button class="btn" id="ch-nova">Gerar nova chave</button></div>
@@ -1752,6 +1873,36 @@ VIEWS.config=()=>{
     };
     const st=(t,cor)=>{const e=$('#al-st');if(e){e.textContent=t;e.style.color=cor||''}};
     gs('avisoConfig').then(desenha).catch(e=>{const b=$('#al-box');if(b)b.innerHTML=`<div class="hint" style="color:#c0392b">Erro: ${h(e.message||e)}</div>`});
+  }
+  if(REMOTE){
+    const box=()=>$('#em-box');
+    const carregaEm=()=>{const b=box();if(b)b.innerHTML='<div class="hint">Carregando...</div>';gs('emailInfo').then(desenhaEm).catch(e=>{const b2=box();if(b2)b2.innerHTML=`<div class="hint" style="color:#c0392b">Erro: ${h(e.message||e)}</div>`})};
+    const desenhaEm=info=>{const b=box();if(!b)return;const cf=emailCfg();
+      const ops=[...new Set([info.conta,...(info.aliases||[])].filter(Boolean))];
+      if(cf.de&&!ops.includes(cf.de))ops.push(cf.de);
+      const temDom=(info.aliases||[]).some(a=>/@infravex\.com\.br$/i.test(a));
+      const vOp=a=>a===info.conta?'':a;
+      b.innerHTML=`${info.erro?`<div class="hint" style="color:#c0392b;margin-bottom:8px">Falta autorizar o envio pelo Gmail (${h(info.erro)}).</div>`:''}
+       ${!temDom&&!info.erro?`<details style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 12px;margin-bottom:10px" open><summary style="cursor:pointer"><b>Para enviar como @infravex.com.br</b> (uma vez só)</summary>
+        <ol class="hint" style="padding-left:18px;margin:8px 0 0;line-height:1.6">
+         <li>No Gmail de <b>${h(info.conta||'sua conta Google')}</b>: ⚙ → <b>Ver todas as configurações</b> → <b>Contas e importação</b> → <b>Enviar e-mail como</b> → <b>Adicionar outro endereço de e-mail</b>.</li>
+         <li>Nome: <i>Infravex Tecnologia</i> • E-mail: o seu endereço @infravex.com.br • deixe marcado <i>Tratar como alias</i>.</li>
+         <li>Servidor SMTP: <code>smtp.hostinger.com</code> • Porta <code>465</code> • <b>SSL</b> • Usuário: o e-mail completo • Senha: a senha dessa caixa na Hostinger.</li>
+         <li>O Gmail manda um código para a caixa @infravex.com.br (abra no webmail da Hostinger) e você confirma.</li>
+         <li>Volte aqui e clique em <b>Atualizar</b>.</li></ol></details>`:''}
+       <div class="grid g2"><div><label>Enviar como</label><select id="em-de">${ops.map(a=>`<option value="${h(vOp(a))}" ${(cf.de||'')===vOp(a)?'selected':''}>${h(a)}${a===info.conta?' (conta Google)':''}</option>`).join('')}</select></div>
+        <div><label>Nome do remetente</label><input id="em-nome" value="${h(cf.nome)}"></div>
+        <div style="grid-column:1/-1"><label>Assunto padrão</label><input id="em-ass0" value="${h(cf.assunto)}"></div>
+        <div style="grid-column:1/-1"><label>Mensagem padrão</label><textarea id="em-msg0" style="min-height:130px">${h(cf.msg)}</textarea><div class="hint">{contato}, {cliente}, {loja} e {competencia} são trocados automaticamente. Dá para editar antes de cada envio.</div></div></div>
+       <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:10px 0 0"><input type="checkbox" id="em-cop" style="width:auto" ${cf.copia?'checked':''}> Receber uma cópia oculta de cada envio</label>
+       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="em-salvar">Salvar e-mail</button><button class="btn" id="em-teste">Enviar teste para mim</button><button class="btn" id="em-atu">Atualizar</button><span class="hint" id="em-st0">${info.cota!=null?'Cota de hoje: '+info.cota+' e-mails':''}</span></div>`;
+      const st=(t,cor)=>{const e=$('#em-st0');if(e){e.textContent=t;e.style.color=cor||''}};
+      const salvarEm=()=>{S.config.email={de:val('em-de'),nome:val('em-nome')||EMAIL_PADRAO.nome,assunto:val('em-ass0')||EMAIL_PADRAO.assunto,msg:$('#em-msg0').value.trim()||EMAIL_PADRAO.msg,copia:$('#em-cop').checked};save()};
+      $('#em-salvar').onclick=()=>{salvarEm();toast('E-mail dos relatórios salvo')};
+      $('#em-teste').onclick=()=>{salvarEm();st('Enviando teste...');gs('testarEmail',S.config.email.de,S.config.email.nome).then(r=>st('Teste enviado ✓ confira a caixa de '+r.para,'#1e8449')).catch(e=>st('Erro: '+(e.message||e),'#c0392b'))};
+      $('#em-atu').onclick=carregaEm;
+    };
+    carregaEm();
   }
   if(GAS){let kv='',vis=false;const mostra=()=>{$('#ch-val').textContent=vis?kv:'••••••••••••'};
     const pega=()=>kv?Promise.resolve(kv):gs('chaveApp').then(k=>kv=k);
