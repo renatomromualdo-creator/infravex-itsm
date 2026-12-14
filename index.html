@@ -490,7 +490,7 @@ VIEWS.dashboard=()=>{
   const tot=k=>rows.reduce((a,r)=>a+r.m[k].length,0);
   const allRes=rows.flatMap(r=>r.m.resolvidos);
   const sla=allRes.length?Math.round(allRes.filter(slaOk).length/allRes.length*100):null;
-  const receita=rows.reduce((a,r)=>a+(+r.l.valorContrato||0)+r.m.visitasCob.length*(+r.l.valorVisita||0)+(r.m.f?.extras||[]).reduce((x,e)=>x+(+e.valor||0),0),0);
+  const receita=S.clientes.filter(c=>c.parceiro).reduce((a,c)=>a+(+c.valorMensal||0),0)+rows.reduce((a,r)=>a+(+r.l.valorContrato||0)+r.m.visitasCob.length*(+r.l.valorVisita||0)+(r.m.f?.extras||[]).reduce((x,e)=>x+(+e.valor||0),0),0);
   const semFech=rows.filter(r=>!r.m.f);
   const abertosAgora=S.chamados.filter(t=>t.status!=='Resolvido');
   const foraSla=abertosAgora.filter(t=>!slaOk(t));
@@ -822,8 +822,8 @@ VIEWS.clientes=()=>{
   <div class="toolbar"><div class="spacer"></div><button class="btn primary" onclick="editCliente()">+ Novo cliente</button></div>
   ${S.clientes.length?[...S.clientes].sort((x,y)=>(x.parceiro?1:0)-(y.parceiro?1:0)).map((c,i,arr)=>{const ls=S.lojas.filter(l=>l.clienteId===c.id);return `${c.parceiro&&!(arr[i-1]||{}).parceiro?'<div class="section-t" style="margin:22px 0 4px">Parceiros</div><p class="hint" style="margin:0 0 10px">Clientes atendidos via parceiro: aparecem só na Documentação, para consulta. Ficam fora do Painel, Chamados, Fechamento, Relatórios, Equipamentos, Orçamentos e Farejador.</p>':''}<div class="card" style="margin-bottom:14px">
    <div style="display:flex;justify-content:space-between;align-items:center"><div><b style="font-size:16px">${h(c.nome)}</b>${c.parceiro?' <span class="tag t-b">parceiro</span>':''}<div class="muted" style="font-size:12px">${[c.documento,c.contato,c.telefone,c.email].filter(Boolean).map(h).join(' • ')||'—'}</div></div>
-   <div><button class="btn sm" onclick="editCliente('${c.id}')">Editar</button> <button class="btn sm primary" onclick="editLoja(null,'${c.id}')">+ Loja</button></div></div>
-   ${ls.length?`<table class="resp" style="margin-top:10px"><tr><th>Unidade</th><th>Contrato mensal</th><th>Visita adicional</th> ${c.parceiro?'<th></th>':`<th>Saúde (${compLabel(COMP)})</th>`}<th></th></tr>${ls.map(l=>{const s=saude(l.id,COMP);return `<tr><td class="full"><b>${h(l.nome)}</b><div class="muted" style="font-size:12px">${[l.razaoSocial,l.cnpj&&'CNPJ '+fmtCNPJ(l.cnpj),l.endereco].filter(Boolean).map(h).join(' • ')}</div></td><td><span class="ml">Contrato: </span>${money(l.valorContrato)}</td><td><span class="ml">Visita: </span>${money(l.valorVisita)}</td><td>${c.parceiro?'<span class="muted" style="font-size:12px">cliente do parceiro</span>':`<span class="tag ${s.nivel==='ok'?'t-ok':s.nivel==='warn'?'t-warn':'t-bad'}">${s.score} • ${s.label}</span>`}</td><td class="right full" style="white-space:nowrap"><button class="btn sm" onclick="go('docs','${l.id}')">Documentação${(l.docs||[]).length?' ('+l.docs.length+')':''}</button> <button class="btn sm" onclick="editLoja('${l.id}')">Editar</button></td></tr>`}).join('')}</table>`:'<div class="empty">Nenhuma loja cadastrada.</div>'}
+   <div><button class="btn sm" onclick="editCliente('${c.id}')">Editar</button> ${c.parceiro?`<button class="btn sm primary" onclick="novoClienteParc('${c.id}')">+ Cliente atendido</button>`:`<button class="btn sm primary" onclick="editLoja(null,'${c.id}')">+ Loja</button>`}</div></div>
+   ${c.parceiro?`<div style="display:flex;gap:28px;align-items:center;margin-top:12px;flex-wrap:wrap"><div><div class="muted" style="font-size:12px;text-transform:uppercase;font-weight:600">Valor mensal acordado</div><div style="margin-top:2px">${money(c.valorMensal)}</div></div><div class="muted" style="font-size:13px;flex:1">${ls.length} cliente(s) atendido(s) com dados na Documentação</div><button class="btn sm" onclick="go('docs','')">Abrir documentação</button></div>`:ls.length?`<table class="resp" style="margin-top:10px"><tr><th>Unidade</th><th>Contrato mensal</th><th>Visita adicional</th> ${c.parceiro?'<th></th>':`<th>Saúde (${compLabel(COMP)})</th>`}<th></th></tr>${ls.map(l=>{const s=saude(l.id,COMP);return `<tr><td class="full"><b>${h(l.nome)}</b><div class="muted" style="font-size:12px">${[l.razaoSocial,l.cnpj&&'CNPJ '+fmtCNPJ(l.cnpj),l.endereco].filter(Boolean).map(h).join(' • ')}</div></td><td><span class="ml">Contrato: </span>${money(l.valorContrato)}</td><td><span class="ml">Visita: </span>${money(l.valorVisita)}</td><td>${c.parceiro?'<span class="muted" style="font-size:12px">cliente do parceiro</span>':`<span class="tag ${s.nivel==='ok'?'t-ok':s.nivel==='warn'?'t-warn':'t-bad'}">${s.score} • ${s.label}</span>`}</td><td class="right full" style="white-space:nowrap"><button class="btn sm" onclick="go('docs','${l.id}')">Documentação${(l.docs||[]).length?' ('+l.docs.length+')':''}</button> <button class="btn sm" onclick="editLoja('${l.id}')">Editar</button></td></tr>`}).join('')}</table>`:'<div class="empty">Nenhuma loja cadastrada.</div>'}
   </div>`}).join(''):'<div class="card empty">Nenhum cliente cadastrado.</div>'}`;
 };
 function editCliente(id){
@@ -832,13 +832,24 @@ function editCliente(id){
    <div style="grid-column:1/-1"><label>Nome / Razão social</label><input id="k-nome" value="${h(c.nome)}"></div>
    <div><label>CNPJ / CPF</label><input id="k-doc" value="${h(c.documento)}"></div><div><label>Responsável</label><input id="k-cont" value="${h(c.contato)}"></div>
    <div><label>Telefone / WhatsApp</label><input id="k-tel" value="${h(c.telefone)}"></div><div><label>E-mail</label><input id="k-mail" value="${h(c.email)}"></div></div>
-   <label class="chk" style="margin-top:12px"><input type="checkbox" id="k-parc" ${c.parceiro?'checked':''}> Parceiro: atendo os clientes dele (as lojas aparecem só na Documentação, para consulta)</label>
+   <label class="chk" style="margin-top:12px"><input type="checkbox" id="k-parc" ${c.parceiro?'checked':''}> Parceiro: presto serviço para os clientes dele e recebo um valor mensal do parceiro (os clientes dele aparecem só na Documentação)</label>
+   <div id="k-valw" style="margin-top:10px;display:${c.parceiro?'block':'none'}"><label>Valor mensal acordado com o parceiro (R$)</label><input type="number" step="0.01" min="0" id="k-valm" value="${h(c.valorMensal)}"></div>
    ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="k-del">Excluir cliente</button></div>`:''}`,()=>{
     if(!val('k-nome')){alert('Informe o nome.');return false}
-    const n={nome:val('k-nome'),documento:val('k-doc'),contato:val('k-cont'),telefone:val('k-tel'),email:val('k-mail'),parceiro:val('k-parc')};
+    const n={nome:val('k-nome'),documento:val('k-doc'),contato:val('k-cont'),telefone:val('k-tel'),email:val('k-mail'),parceiro:val('k-parc'),valorMensal:val('k-parc')?(+val('k-valm')||0):0};
     if(id)Object.assign(c,n);else S.clientes.push({id:uid(),...n});save();VIEWS.clientes();
   });
+  $('#k-parc').onchange=e=>{$('#k-valw').style.display=e.target.checked?'block':'none'};
   if(id)$('#k-del').onclick=()=>{if(S.lojas.some(l=>l.clienteId===id))return alert('Exclua as lojas deste cliente primeiro.');if(confirm('Excluir cliente?')){S.clientes=S.clientes.filter(x=>x.id!==id);save();closeModal();VIEWS.clientes()}};
+}
+/* cliente atendido via parceiro: só nome + documentação */
+function novoClienteParc(clienteId){
+  const p=cliente(clienteId);
+  modal('Novo cliente atendido via '+h(p?p.nome:'parceiro'),`<label>Nome do cliente atendido</label><input id="cp-nome" placeholder="Ex.: Pérola Negra — Atlântica"><p class="hint">Ele aparece só na Documentação, para você guardar acessos e dados de rede.</p>`,()=>{
+    const n=val('cp-nome');if(!n){alert('Informe o nome.');return false}
+    const id=uid();S.lojas.push({id,clienteId,nome:n,endereco:'',razaoSocial:'',cnpj:'',valorContrato:0,valorVisita:0,docs:[]});save();setTimeout(()=>go('docs',id),0);
+  },'Criar');
+  setTimeout(()=>$('#cp-nome')&&$('#cp-nome').focus(),50);
 }
 function editLoja(id,clienteId){
   const l=S.lojas.find(x=>x.id===id)||{clienteId,valorContrato:'',valorVisita:''};
@@ -1186,11 +1197,11 @@ VIEWS.docs=(lojaId)=>{
     const items=(l.docs||[]).filter(match);
     if(q&&!items.length)return '';
     const byCat=DOC_CATS.map(cat=>[cat,items.filter(i=>(DOC_CATS.includes(i.cat)?i.cat:'Outros')===cat)]).filter(x=>x[1].length);
-    return `<div class="card doc-loja"><div class="doc-hd"><div><b style="font-size:16px">${h(lojaNome(l.id))}</b><div class="muted" style="font-size:12px">${(l.docs||[]).length} item(ns)${l.docsAtualizado?' • atualizado em '+fmtDT(l.docsAtualizado):''}</div></div><button class="btn sm primary" data-act="new" data-loja="${l.id}">+ Item</button></div>
+    return `<div class="card doc-loja"><div class="doc-hd"><div><b style="font-size:16px">${h(lojaNome(l.id))}</b><div class="muted" style="font-size:12px">${(l.docs||[]).length} item(ns)${l.docsAtualizado?' • atualizado em '+fmtDT(l.docsAtualizado):''}</div></div><div style="white-space:nowrap">${ehParc(l)?`<button class="btn sm" data-act="ren" data-loja="${l.id}">Renomear</button> <button class="btn sm danger" data-act="dell" data-loja="${l.id}">Excluir</button> `:''}<button class="btn sm primary" data-act="new" data-loja="${l.id}">+ Item</button></div></div>
       ${byCat.length?byCat.map(([cat,its])=>`<div class="doc-cat">${h(cat)}</div><div class="doc-grid">${its.map(it=>docCard(l,it)).join('')}</div>`).join(''):'<div class="empty">Nenhuma informação cadastrada. Use "+ Item".</div>'}</div>`;
   }).join('');
   $('#main').innerHTML=`<h1 class="page">Documentação</h1><p class="sub">Acessos, rede, Wi-Fi, equipamentos e senhas de cada loja. Senhas ficam ocultas: 👁 mostra e oculta, 📋 copia.</p>
-  <div class="toolbar"><select id="dl" style="width:auto">${lojaOptions(DLOJA,true,true)}</select><input id="dq" placeholder="Buscar: anydesk, mikrotik, 172.16, impressora..." value="${h(DQ)}" style="flex:1;min-width:200px"></div>
+  <div class="toolbar"><select id="dl" style="width:auto">${lojaOptions(DLOJA,true,true)}</select>${S.clientes.filter(c=>c.parceiro).map(c=>`<button class="btn" onclick="novoClienteParc('${c.id}')">+ Cliente ${h(c.nome)}</button>`).join('')}<input id="dq" placeholder="Buscar: anydesk, mikrotik, 172.16, impressora..." value="${h(DQ)}" style="flex:1;min-width:200px"></div>
   <div id="docs-root">${blocks||'<div class="card empty">Nada encontrado para essa busca.</div>'}</div>`;
   $('#dl').onchange=e=>VIEWS.docs(e.target.value);
   $('#dq').oninput=e=>{DQ=e.target.value;clearTimeout(window._dq);window._dq=setTimeout(()=>{VIEWS.docs();const i=$('#dq');i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)};
@@ -1208,6 +1219,8 @@ function docClick(e){
   const it=(l.docs||[]).find(x=>x.id===b.dataset.id);
   const act=b.dataset.act;
   if(act==='new')return editDoc(l.id);
+  if(act==='ren'){const n=prompt('Nome do cliente atendido:',l.nome);if(n&&n.trim()){l.nome=n.trim();save();VIEWS.docs()}return}
+  if(act==='dell'){if(confirm(`Excluir "${l.nome}" e toda a documentação dele (${(l.docs||[]).length} item(ns))? Não dá para desfazer.`)){S.lojas=S.lojas.filter(x=>x.id!==l.id);if(DLOJA===l.id)DLOJA='';save();VIEWS.docs()}return}
   if(act==='edit')return editDoc(l.id,it.id);
   if(act==='copynote')return copyText(it.nota);
   const c=it&&it.campos[+b.dataset.i];if(!c)return;
@@ -1474,7 +1487,7 @@ function applyBrand(){
   document.title=(c.empresa||'')+' ITSM';
 }
 
-Object.assign(window,{go,editChamado,exportCSV,editCliente,editLoja,editAtivo});
+Object.assign(window,{go,editChamado,exportCSV,editCliente,editLoja,editAtivo,novoClienteParc});
 window.__appOk=true;
 $('#main').innerHTML='<div class="empty">Carregando…</div>';
 if(API){
