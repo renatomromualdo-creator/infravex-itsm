@@ -848,10 +848,10 @@ function relatorio(lojaId,c){
 }
 
 /* ================== RELATÓRIO POR E-MAIL ================== */
-const EMAIL_PADRAO={de:'',nome:'Infravex Tecnologia',copia:true,
+const EMAIL_PADRAO={de:'renato@infravex.com.br',nome:'Infravex Tecnologia',copia:true,
   assunto:'Resumo Mensal de TI — {cliente} • {loja} — {competencia}',
   msg:'Olá{contato},\n\nSegue em anexo o Resumo Mensal de TI da unidade {loja}, referente a {competencia}.\n\nQualquer dúvida, fico à disposição.\n\nAtenciosamente,'};
-const emailCfg=()=>Object.assign({},EMAIL_PADRAO,S.config.email||{});
+const emailCfg=()=>{const c=Object.assign({},EMAIL_PADRAO,S.config.email||{});if(!c.de)c.de=EMAIL_PADRAO.de;return c};
 const enviosRel=(lojaId,comp)=>(S.envios||[]).filter(e=>e.lojaId===lojaId&&e.comp===comp);
 let _libsPdf=null;
 function carregarLibsPdf(){
@@ -1878,28 +1878,33 @@ VIEWS.config=()=>{
     const box=()=>$('#em-box');
     const carregaEm=()=>{const b=box();if(b)b.innerHTML='<div class="hint">Carregando...</div>';gs('emailInfo').then(desenhaEm).catch(e=>{const b2=box();if(b2)b2.innerHTML=`<div class="hint" style="color:#c0392b">Erro: ${h(e.message||e)}</div>`})};
     const desenhaEm=info=>{const b=box();if(!b)return;const cf=emailCfg();
-      const ops=[...new Set([info.conta,...(info.aliases||[])].filter(Boolean))];
-      if(cf.de&&!ops.includes(cf.de))ops.push(cf.de);
-      const temDom=(info.aliases||[]).some(a=>/@infravex\.com\.br$/i.test(a));
-      const vOp=a=>a===info.conta?'':a;
-      b.innerHTML=`${info.erro?`<div class="hint" style="color:#c0392b;margin-bottom:8px">Falta autorizar o envio pelo Gmail (${h(info.erro)}).</div>`:''}
-       ${!temDom&&!info.erro?`<details style="border:1px solid #f59e0b;background:#fffbeb;border-radius:8px;padding:10px 12px;margin-bottom:10px" open><summary style="cursor:pointer"><b>Para enviar como @infravex.com.br</b> (uma vez só)</summary>
+      const de=info.de||cf.de,pronto=info.temChave&&!info.erro&&(info.remetenteOk||info.dominioOk);
+      const tag=!info.temChave?'<span class="tag t-warn">não configurado</span>':info.erro?'<span class="tag t-bad">erro na conexão</span>':pronto?'<span class="tag t-ok">✓ pronto para enviar</span>':'<span class="tag t-warn">falta liberar o remetente no Brevo</span>';
+      b.innerHTML=`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b>Remetente:</b> ${h(de)} ${tag}${info.conta?` <span class="muted" style="font-size:13px">conta Brevo: ${h(info.conta)}</span>`:''}</div>
+       ${info.erro?`<div class="hint" style="color:#c0392b;margin-top:6px">${h(info.erro)}</div>`:''}
+       ${info.temChave&&!info.erro?`<div class="hint" style="margin-top:4px">Domínio infravex.com.br autenticado: ${info.dominioOk?'<b style="color:#1e8449">sim</b>':'<b style="color:#b45309">ainda não</b> (sem isso os e-mails podem cair no spam)'} • Remetente confirmado: ${info.remetenteOk?'<b style="color:#1e8449">sim</b>':'<b style="color:#b45309">ainda não</b>'}</div>`:''}
+       <details style="border:1px solid ${pronto&&info.dominioOk?'var(--line)':'#f59e0b'};background:${pronto&&info.dominioOk?'transparent':'#fffbeb'};border-radius:8px;padding:10px 12px;margin:10px 0" ${pronto&&info.dominioOk?'':'open'}><summary style="cursor:pointer"><b>Como configurar</b> (uma vez só, cerca de 15 min)</summary>
+        <div class="hint" style="margin-top:6px">O e-mail sai direto de <b>${h(de)}</b> pelo <b>Brevo</b>, um serviço de envio gratuito (300 e-mails por dia). O Google não deixa o app falar direto com o servidor da Hostinger, por isso o Brevo faz essa ponte. As respostas dos clientes chegam na sua caixa @infravex.com.br.</div>
         <ol class="hint" style="padding-left:18px;margin:8px 0 0;line-height:1.6">
-         <li>No Gmail de <b>${h(info.conta||'sua conta Google')}</b>: ⚙ → <b>Ver todas as configurações</b> → <b>Contas e importação</b> → <b>Enviar e-mail como</b> → <b>Adicionar outro endereço de e-mail</b>.</li>
-         <li>Nome: <i>Infravex Tecnologia</i> • E-mail: o seu endereço @infravex.com.br • deixe marcado <i>Tratar como alias</i>.</li>
-         <li>Servidor SMTP: <code>smtp.hostinger.com</code> • Porta <code>465</code> • <b>SSL</b> • Usuário: o e-mail completo • Senha: a senha dessa caixa na Hostinger.</li>
-         <li>O Gmail manda um código para a caixa @infravex.com.br (abra no webmail da Hostinger) e você confirma.</li>
-         <li>Volte aqui e clique em <b>Atualizar</b>.</li></ol></details>`:''}
-       <div class="grid g2"><div><label>Enviar como</label><select id="em-de">${ops.map(a=>`<option value="${h(vOp(a))}" ${(cf.de||'')===vOp(a)?'selected':''}>${h(a)}${a===info.conta?' (conta Google)':''}</option>`).join('')}</select></div>
-        <div><label>Nome do remetente</label><input id="em-nome" value="${h(cf.nome)}"></div>
+         <li>Crie uma conta grátis em <a class="link" href="https://www.brevo.com/pt/" target="_blank">brevo.com</a> usando <b>${h(de)}</b>.</li>
+         <li>No Brevo: <b>Remetentes, domínios e IPs</b> → <b>Domínios</b> → <b>Adicionar domínio</b> → <code>infravex.com.br</code> → autenticar <b>manualmente</b>. Ele mostra alguns registros de DNS.</li>
+         <li>O DNS do seu domínio fica no <b>Registro.br</b> (não na Hostinger): em registro.br → <b>infravex.com.br</b> → <b>DNS</b> → <b>Editar zona</b>, adicione os registros que o Brevo mostrou e salve. Não apague o MX nem o SPF da Hostinger. Volte ao Brevo e clique em <b>Verificar</b> (pode levar algumas horas).</li>
+         <li>Em <b>Remetentes</b>, confira se <b>${h(de)}</b> está na lista; se não estiver, adicione e confirme pelo código que chega na caixa.</li>
+         <li>Em <b>SMTP e API</b> → <b>Chaves de API</b> → <b>Gerar nova chave de API</b>. Copie a chave (começa com <code>xkeysib-</code>) e cole abaixo. A "chave SMTP" não serve.</li></ol></details>
+       <div class="grid g2"><div><label>Chave de API do Brevo</label><input id="em-key" type="password" autocomplete="off" placeholder="${info.temChave?'•••••• (salva; cole outra para trocar)':'cole a chave xkeysib-...'}"></div>
+        <div><label>E-mail do remetente</label><input id="em-de" value="${h(de)}"></div>
+        <div><label>Nome do remetente</label><input id="em-nome" value="${h(info.nome||cf.nome)}"></div><div></div>
         <div style="grid-column:1/-1"><label>Assunto padrão</label><input id="em-ass0" value="${h(cf.assunto)}"></div>
         <div style="grid-column:1/-1"><label>Mensagem padrão</label><textarea id="em-msg0" style="min-height:130px">${h(cf.msg)}</textarea><div class="hint">{contato}, {cliente}, {loja} e {competencia} são trocados automaticamente. Dá para editar antes de cada envio.</div></div></div>
-       <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:10px 0 0"><input type="checkbox" id="em-cop" style="width:auto" ${cf.copia?'checked':''}> Receber uma cópia oculta de cada envio</label>
-       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="em-salvar">Salvar e-mail</button><button class="btn" id="em-teste">Enviar teste para mim</button><button class="btn" id="em-atu">Atualizar</button><span class="hint" id="em-st0">${info.cota!=null?'Cota de hoje: '+info.cota+' e-mails':''}</span></div>`;
+       <label style="display:flex;gap:8px;align-items:center;font-weight:400;margin:10px 0 0"><input type="checkbox" id="em-cop" style="width:auto" ${cf.copia?'checked':''}> Receber uma cópia oculta de cada envio em ${h(de)}</label>
+       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="em-salvar">Salvar e-mail</button><button class="btn" id="em-teste">Enviar teste para mim</button><button class="btn" id="em-atu">Atualizar</button><span class="hint" id="em-st0">${info.cota!=null?'Envios restantes no Brevo hoje: '+info.cota:''}</span></div>`;
       const st=(t,cor)=>{const e=$('#em-st0');if(e){e.textContent=t;e.style.color=cor||''}};
-      const salvarEm=()=>{S.config.email={de:val('em-de'),nome:val('em-nome')||EMAIL_PADRAO.nome,assunto:val('em-ass0')||EMAIL_PADRAO.assunto,msg:$('#em-msg0').value.trim()||EMAIL_PADRAO.msg,copia:$('#em-cop').checked};save()};
-      $('#em-salvar').onclick=()=>{salvarEm();toast('E-mail dos relatórios salvo')};
-      $('#em-teste').onclick=()=>{salvarEm();st('Enviando teste...');gs('testarEmail',S.config.email.de,S.config.email.nome).then(r=>st('Teste enviado ✓ confira a caixa de '+r.para,'#1e8449')).catch(e=>st('Erro: '+(e.message||e),'#c0392b'))};
+      const salvarEm=()=>{const d=val('em-de').trim().toLowerCase()||EMAIL_PADRAO.de,n=val('em-nome').trim()||EMAIL_PADRAO.nome;
+        S.config.email={de:d,nome:n,assunto:val('em-ass0')||EMAIL_PADRAO.assunto,msg:$('#em-msg0').value.trim()||EMAIL_PADRAO.msg,copia:$('#em-cop').checked};save();
+        st('Salvando...');return gs('salvarEmailCfg',{chave:val('em-key').trim(),de:d,nome:n})};
+      const erro=e=>st('Erro: '+(e.message||e),'#c0392b');
+      $('#em-salvar').onclick=()=>salvarEm().then(i=>{desenhaEm(i);toast('E-mail dos relatórios salvo')}).catch(erro);
+      $('#em-teste').onclick=()=>salvarEm().then(i=>{desenhaEm(i);st('Enviando teste...');return gs('testarEmail')}).then(r=>st('Teste enviado ✓ confira a caixa de '+r.para+' (veja também o spam)','#1e8449')).catch(erro);
       $('#em-atu').onclick=carregaEm;
     };
     carregaEm();
