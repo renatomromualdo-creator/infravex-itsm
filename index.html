@@ -132,6 +132,13 @@ td{border-bottom:1px solid #eef1f6;vertical-align:middle}
 .mini-l .grow{flex:1;min-width:0}
 .ok-state{display:flex;align-items:center;gap:10px;justify-content:center;padding:26px 10px;color:var(--muted);font-size:13px}
 .ok-state i{width:30px;height:30px;border-radius:50%;background:#e3f7ea;color:#16a34a;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:800}
+.dash-hd{margin-bottom:18px}
+.eyebrow{font-size:11px;letter-spacing:1px;text-transform:uppercase;font-weight:700;color:var(--brand);margin-bottom:4px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{display:inline-flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;padding:5px 12px;border-radius:99px;text-decoration:none;cursor:default}
+a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)}
+.chip::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.chip.c-r{background:#fde8e8;color:#b91c1c}.chip.c-y{background:#fff3dc;color:#b45309}.chip.c-g{background:#e3f7ea;color:#15803d}
 .pg-hd{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:18px}
 .pg-hd .spacer{flex:1}
 .pg-hd .sub{margin:0}
@@ -345,7 +352,7 @@ td{border-bottom:1px solid #eef1f6;vertical-align:middle}
   <aside id="aside">
     <div class="logo"><div id="side-logo">INFRAVEX<small>ITSM • Gestão de clientes</small></div><span class="sync"></span></div>
     <div class="nav-sec">Operação</div>
-    <a data-v="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</a>
+    <a data-v="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</a>
     <a data-v="chamados"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0v5a2 2 0 0 1-2 2h-2v-7h4M3 12v5a2 2 0 0 0 2 2h2v-7H3"/></svg>Chamados</a>
     <a data-v="fechamento"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 15.5l2 2 4-4"/></svg>Fechamento mensal</a>
     <a data-v="relatorios"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 18v-3M12 18v-6M16 18v-2"/></svg>Relatórios</a>
@@ -593,8 +600,9 @@ VIEWS.dashboard=()=>{
   const abertosAgora=S.chamados.filter(t=>t.status!=='Resolvido');
   const foraSla=abertosAgora.filter(t=>!slaOk(t));
   $('#main').innerHTML=`
-  <div class="pg-hd"><div><h1 class="page">Painel</h1><p class="sub">Visão geral dos clientes na competência selecionada</p></div><div class="spacer"></div>
+  <div class="dash-hd"><div class="pg-hd" style="margin:0"><div><div class="eyebrow">Dashboard • ${h(compLongo(COMP))}</div><h1 class="page">${saudacao()}, ${h(S.config.usuario||'Renato')} 👋</h1><p class="sub">${h(hojeLongo())} • ${rows.length} loja${rows.length===1?'':'s'} acompanhada${rows.length===1?'':'s'}</p></div><div class="spacer"></div>
     <label class="comp-pill" style="margin:0">Competência ${compSelect()}</label><button class="btn primary" onclick="editChamado()">+ Novo chamado</button></div>
+    <div class="chips" id="dash-chips">${foraSla.length?`<a class="chip c-r" data-go="chamados">${foraSla.length} chamado${foraSla.length===1?'':'s'} fora do SLA</a>`:''}${semFech.length?`<a class="chip c-y" data-go="fechamento">${semFech.length} fechamento${semFech.length===1?'':'s'} pendente${semFech.length===1?'':'s'}</a>`:''}<span id="chip-fj"></span>${!foraSla.length&&!semFech.length?'<span class="chip c-g" id="chip-ok">Tudo em dia</span>':''}</div></div>
   <div class="grid g5">
     ${kpi(rows.length,'Lojas atendidas',S.clientes.filter(c=>!c.parceiro).length+' cliente(s)','loja')}
     ${kpi(tot('abertos'),'Atendimentos',tot('resolvidos')+' resolvidos no mês','atend','vio')}
@@ -620,12 +628,22 @@ VIEWS.dashboard=()=>{
   </div>
   <div id="fj-alertas"></div>`;
   bindComp(VIEWS.dashboard);
+  const ligaChips=()=>document.querySelectorAll('#dash-chips [data-go]').forEach(x=>x.onclick=()=>{if(x.dataset.go==='chamados')FILT.status='abertos';go(x.dataset.go)});
+  ligaChips();
   (FJ?Promise.resolve(FJ):fjCarregar()).then(()=>{
+    const cf=$('#chip-fj');
+    if(cf){const al=fjAlertas(),srv=lojasOp().filter(l=>fjChave(l.id)).length;
+      if(al.length){const alto=al.filter(a=>a.sev==='alto').length;cf.outerHTML=`<a class="chip ${alto?'c-r':'c-y'}" data-go="farejador">${al.length} alerta${al.length===1?'':'s'} do farejador</a>`;const ok=$('#chip-ok');if(ok)ok.remove()}
+      else if(srv)cf.outerHTML=`<a class="chip c-g" data-go="farejador">Servidores online (${srv})</a>`;
+      ligaChips()}
     const el=$('#fj-alertas');if(!el)return;const al=fjAlertas();if(!al.length)return;
     el.innerHTML=`<div class="card pnl" style="margin-top:18px"><div class="pnl-h">${fjIcone(22)}<h3>Alertas do farejador</h3><div class="spacer"></div><span class="tag t-n">${al.length}</span></div><div class="pnl-b"><table>${al.map(a=>`<tr><td><span class="tag ${FJ_SEV[a.sev][0]}">${FJ_SEV[a.sev][1]}</span></td><td class="grow"><b>${h(lojaNome(a.l.id))}</b><div style="font-size:13px">${h(a.txt)}</div><div class="muted" style="font-size:12px">${fmtDH(a.quando)}</div></td><td class="right"><button class="btn sm" data-fjal="${a.l.id}">Ver</button></td></tr>`).join('')}</table></div></div>`;
     el.querySelectorAll('[data-fjal]').forEach(x=>x.onclick=()=>{FJLOJA=x.dataset.fjal;FJSEL='';go('farejador')});
   }).catch(()=>{});
 };
+const saudacao=()=>{const hr=new Date().getHours();return hr<12?'Bom dia':hr<18?'Boa tarde':'Boa noite'};
+const hojeLongo=()=>{const s=new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});return s.charAt(0).toUpperCase()+s.slice(1)};
+const compLongo=c=>{const [a,m]=c.split('-');const s=new Date(+a,+m-1,1).toLocaleDateString('pt-BR',{month:'long',year:'numeric'}).replace(' de ',' ');return s.charAt(0).toUpperCase()+s.slice(1)};
 const KPI_IC={
   loja:'<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>',
   atend:'<path d="M3 12a9 9 0 0 1 18 0v5a2 2 0 0 1-2 2h-2v-7h4M3 12v5a2 2 0 0 0 2 2h2v-7H3"/>',
