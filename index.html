@@ -122,6 +122,8 @@ tr:last-child td{border-bottom:0}
 .rpt .kp b{display:block;font-size:22px;color:var(--brand)}
 .rpt .kp span{font-size:10px;font-weight:700;color:#475569;text-transform:uppercase}
 .rpt .kp.sec b{font-size:16px;color:#0f172a}
+.vg-kp{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.vg-kp div{border:1px solid #e2e8f0;border-radius:8px;text-align:center;padding:8px 4px}.vg-kp b{display:block;font-size:18px;color:var(--brand)}.vg-kp span{font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:600}
+@media(max-width:640px){.vg-kp{grid-template-columns:repeat(2,1fr)}}
 .rpt table th{background:#f1f5f9;color:#0f172a;font-size:11px;padding:5px 10px}
 .rpt table td{padding:5px 10px;font-size:12px}
 .rpt table.acomp td:nth-child(3),.rpt table.acomp th:nth-child(3){border-left:2px solid #f1f5f9}
@@ -674,6 +676,7 @@ VIEWS.relatorios=(lojaId)=>{
     $('#rde').onchange=e=>{if(e.target.value){RDE=e.target.value;VIEWS.relatorios()}};
     $('#rate').onchange=e=>{if(e.target.value){RATE=e.target.value;VIEWS.relatorios()}};
   }else{
+    if(!FJ&&!window._fjRel){window._fjRel=1;fjCarregar().then(()=>{if($('#r-print'))VIEWS.relatorios()}).catch(()=>{})}
     const ids=RLOJA?[RLOJA]:lojasOp().map(l=>l.id);
     $('#main').innerHTML=`
     <h1 class="page">Relatório mensal</h1><p class="sub">Resumo Mensal de TI — gerado a partir dos chamados e do fechamento. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
@@ -794,6 +797,9 @@ function relatorio(lojaId,c){
   <h3><span class="ic"></span>Acompanhamento</h3>
   <table class="acomp"><tr><th>Recurso</th><th class="right">Status</th><th>Recurso</th><th class="right">Status</th></tr>${[0,2,4].map(i=>`<tr>${recursos.slice(i,i+2).map(([r,v])=>`<td>${r}</td><td class="right">${dotSt([recCls(v),v==='—'?'—':v.toUpperCase()])}</td>`).join('')}</tr>`).join('')}</table>
 
+
+  ${(()=>{const v=vigiaMes(lojaId,c);if(!v)return '';const vv=fjVig(lojaId)||{};return `<h3><span class="ic"></span>Disponibilidade da internet</h3>
+  <div class="box"><p><b style="font-size:15px">${fmtPct(v.pct)}</b> do tempo com internet • <b>${v.q}</b> ${v.q===1?'queda':'quedas'} • <b>${fjDur(v.d)}</b> fora do ar <span class="muted">(medido a cada minuto pelo computador da loja${vv.modo==='24h'?'':', enquanto ligado'}: ${fjDur(v.m)} monitorados)</span></p></div>`})()}
 
   <h3><span class="ic"></span>Preventiva do mês</h3>
   <div class="box"><p><b>Atividades realizadas:</b> ${h(f?.prevTexto||'Nenhuma atividade preventiva registrada.')}</p><p><b>STATUS:</b> ${dotSt(prev)}</p></div>
@@ -987,7 +993,7 @@ function fjRender(){
     const avs=(FJ.avaliacoes||[]).map(a=>({a,f:(FJ.lojas[a.id]||[])[0]})).sort((x,y)=>((y.f?y.f.data:y.a.criadaEm)||'').localeCompare((x.f?x.f.data:x.a.criadaEm)||''));
     const algum=ls.some(x=>x.f)||avs.some(x=>x.f);
     b.innerHTML=(algum?'':`<div class="card" style="margin-bottom:14px"><b>Nenhuma farejada ainda.</b><div class="hint">Instale o farejador no notebook e rode na próxima visita. <a class="link" id="fj-inst2">Ver como instalar</a></div></div>`)+
-    (ls.length?`<div class="card" style="padding:4px 8px"><table class="resp"><tr><th>Loja</th><th>Última farejada</th><th>Resultado</th><th>Servidor</th><th></th></tr>${ls.map(({l,f})=>`<tr><td><b>${h(lojaNome(l.id))}</b></td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${fjResumo(f)}</td><td>${fjSrvTag(l.id)}</td><td class="right"><button class="btn sm" data-fjl="${l.id}">Ver</button></td></tr>`).join('')}</table></div>`:'')+
+    (ls.length?`<div class="card" style="padding:4px 8px"><table class="resp"><tr><th>Loja</th><th>Última farejada</th><th>Resultado</th><th>Servidor</th><th>Internet</th><th></th></tr>${ls.map(({l,f})=>`<tr><td><b>${h(lojaNome(l.id))}</b></td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${fjResumo(f)}</td><td>${fjSrvTag(l.id)}</td><td>${fjVigTag(l.id)}</td><td class="right"><button class="btn sm" data-fjl="${l.id}">Ver</button></td></tr>`).join('')}</table></div>`:'')+
     `<div class="card" style="margin-top:14px;padding:12px 8px 4px"><div style="display:flex;align-items:center;gap:10px;padding:0 8px;flex-wrap:wrap"><b>Avaliações de possíveis clientes</b><span class="hint" style="flex:1">Redes de quem ainda não é cliente fixo: relatório em PDF para apresentar, orçamento e, se fechar, vira cliente.</span><button class="btn sm primary" id="fj-nova-av2">+ Nova avaliação</button></div>
     ${avs.length?`<table class="resp"><tr><th>Possível cliente</th><th>Contato</th><th>Última farejada</th><th>Resultado</th><th></th></tr>${avs.map(({a,f})=>`<tr><td><b>${h(a.nome)}</b> <span class="tag t-b">avaliação</span></td><td class="muted">${h(a.contato||'')}</td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${f?fjResumo(f):'<span class="muted">aguardando farejada</span>'}</td><td class="right"><button class="btn sm" data-fjl="${a.id}">Ver</button></td></tr>`).join('')}</table>`:'<div class="empty" style="padding:14px">Nenhuma avaliação. Na rede de um possível cliente, rode o farejador e escolha <b>N) Nova avaliação</b>, ou crie aqui antes.</div>'}</div>`;
     b.querySelectorAll('[data-fjl]').forEach(x=>x.onclick=()=>{FJLOJA=x.dataset.fjl;FJSEL='';fjRender()});
@@ -999,7 +1005,7 @@ function fjRender(){
   const lista=FJ.lojas[FJLOJA]||[];
   const redes=FJ.redes.filter(r=>r.lojaId===FJLOJA);
   const redesHtml=redes.length?`<div class="card" style="margin-top:14px"><b>Redes vinculadas ${ehAv?'a esta avaliação':'a esta loja'}</b><div class="hint">O farejador reconhece a rede pelo roteador (MAC do gateway).</div>${redes.map(r=>`<div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><code>${h(r.gwMac)}</code><span class="muted">${h(r.gateway)}${r.ssid?' • Wi-Fi '+h(r.ssid):''} • desde ${fmtDH(r.em)}</span><button class="btn sm" data-fjdes="${h(r.gwMac)}">Desvincular</button></div>`).join('')}</div>`:'';
-  const srvHtml=ehAv?fjAvCard(av):fjSrvCard(FJLOJA);
+  const srvHtml=ehAv?fjAvCard(av):fjSrvCard(FJLOJA)+fjVigiaCard(FJLOJA);
   const bindExtras=()=>{fjBindRedes();if(ehAv)fjBindAv(av,lista[0]);else fjBindSrv()};
   if(!lista.length){b.innerHTML=`${ehAv?srvHtml:''}<div class="card" style="${ehAv?'margin-top:14px':''}"><div class="empty">${ehAv?'Esta avaliação ainda não tem farejada. Na rede do possível cliente, rode o farejador no notebook e escolha esta avaliação na lista.':'Esta loja ainda não foi farejada.'} <a class="link" id="fj-inst2">Ver como instalar no notebook</a></div></div>${ehAv?'':srvHtml}${redesHtml}`;if($('#fj-inst2'))$('#fj-inst2').onclick=fjInstalar;bindExtras();return}
   const i=Math.max(0,lista.findIndex(f=>f.id===FJSEL));const f=lista[i],ant=lista.slice(i+1).find(x=>fjOrig(x)===fjOrig(f));
@@ -1036,6 +1042,60 @@ function fjSrvTag(lojaId){
   if(!c.ultimoUso)return '<span class="tag t-warn">aguardando 1º envio</span>';
   return fjHoras(c.ultimoUso)>26?`<span class="tag t-bad">parado desde ${fmtDH(c.ultimoUso)}</span>`:'<span class="tag t-ok">ativo</span>';
 }
+/* ---------- vigia de link (servidor da loja testa a internet a cada minuto) ---------- */
+const fjVig=lojaId=>((FJ&&FJ.vigia)||{})[lojaId]||null;
+const fjDur=min=>min<60?Math.round(min)+' min':Math.floor(min/60)+' h'+(Math.round(min%60)?' '+Math.round(min%60)+' min':'');
+function vigiaAberta(v,d){
+  if(!v||v.modo!=='horario')return true;
+  const m=d.getHours()*60+d.getMinutes(),[ah,am]=(v.abre||'08:00').split(':').map(Number),[fh,fm]=(v.fecha||'22:00').split(':').map(Number);
+  const ab=ah*60+am,fe=fh*60+fm;return ab<=fe?(m>=ab&&m<fe):(m>=ab||m<fe);
+}
+/* Disponibilidade do mês (competência AAAA-MM): minutos monitorados, fora do ar e quedas. */
+function vigiaMes(lojaId,comp){
+  const v=fjVig(lojaId);if(!v||!v.dias)return null;
+  let m=0,d=0,q=0;Object.keys(v.dias).filter(k=>k.slice(0,7)===comp).forEach(k=>{const x=v.dias[k];m+=+x.m||0;d+=+x.d||0;q+=+x.q||0});
+  if(!m)return null;
+  return {m,d,q,pct:Math.max(0,100*(1-d/m))};
+}
+const fmtPct=p=>(p>=99.995?'100':p.toFixed(p>=99?2:1)).replace('.',',')+'%';
+function fjVigTag(lojaId){
+  const v=fjVig(lojaId);
+  if(!v||!v.sinal)return fjChave(lojaId)?'<span class="muted" title="Reinstale o farejador no servidor (versão 1.4 ou mais nova)">sem vigia</span>':'<span class="muted">—</span>';
+  const min=fjHoras(v.sinal)*60;
+  if(v.semContato)return `<span class="tag t-bad">sem contato desde ${fmtDH(v.semContato)}</span>`;
+  if(min>=10)return v.modo==='off'||!vigiaAberta(v,new Date())?'<span class="tag">desligado</span>':`<span class="tag t-warn">sem sinal há ${fjDur(min)}</span>`;
+  return '<span class="tag t-ok">online</span>';
+}
+function fjVigiaCard(lojaId){
+  const c=fjChave(lojaId);if(!c)return '';
+  const v=fjVig(lojaId)||{};
+  const modo=v.modo||'24h',abre=v.abre||'08:00',fecha=v.fecha||'22:00';
+  const mes=vigiaMes(lojaId,COMP);
+  const quedas=(v.quedas||[]).slice(0,10);
+  return `<div class="card" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Vigia de link</b> ${fjVigTag(lojaId)}</div>
+   <div class="hint" style="margin-top:6px">${v.sinal?`O servidor testa a internet a cada minuto e manda sinal de vida a cada 5 min. Último sinal ${fmtDH(v.sinal)}${v.host?' de '+h(v.host):''}${v.ip?' • IP de saída '+h(v.ip):''}${v.ipAnt?' (antes '+h(v.ipAnt)+')':''}.`:'Ainda sem sinal do vigia. Rode o instalador do servidor de novo nesta loja (opção 1, Atualizar) para ligar o vigia.'}</div>
+   ${mes?`<div class="vg-kp" style="margin-top:10px"><div><b>${fmtPct(mes.pct)}</b><span>Disponível em ${compLabel(COMP)}</span></div><div><b>${mes.q}</b><span>Quedas</span></div><div><b>${fjDur(mes.d)}</b><span>Fora do ar</span></div><div><b>${fjDur(mes.m)}</b><span>Tempo monitorado</span></div></div>`:''}
+   <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-top:12px">
+    <div><label>Alertas de queda no Telegram</label><select id="vg-modo" style="width:auto">
+      <option value="24h" ${modo==='24h'?'selected':''}>Sempre (servidor ligado 24 h)</option>
+      <option value="horario" ${modo==='horario'?'selected':''}>Só com a loja aberta</option>
+      <option value="off" ${modo==='off'?'selected':''}>Desativados (só registra)</option></select></div>
+    <div id="vg-hr" style="display:${modo==='horario'?'flex':'none'};gap:8px;align-items:flex-end"><div><label>Abre</label><input type="time" id="vg-abre" value="${h(abre)}" style="width:auto"></div><div><label>Fecha</label><input type="time" id="vg-fecha" value="${h(fecha)}" style="width:auto"></div></div>
+    <button class="btn sm primary" id="vg-salvar">Salvar</button></div>
+   <div class="hint" style="margin-top:6px">${modo==='off'?'Nenhum alerta de queda para esta loja. As quedas continuam registradas e entram no Resumo mensal.':modo==='horario'?'Use quando o computador da loja é desligado ao fechar: só avisa no horário de funcionamento e não avisa se ainda não ligaram o computador.':'Avisa a qualquer hora (respeitando o silêncio das 22h às 7h, se ligado).'} Quedas de menos de 2 min só ficam registradas.</div>
+   ${quedas.length?`<div style="margin-top:10px"><b style="font-size:13px">Últimas quedas</b>${quedas.map(q=>`<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin-top:4px"><span>${fmtDH(q.ini)} → ${fmtDH(q.fim)}</span><b>${fjDur(q.min)}</b><span class="muted">${q.roteador?'roteador ok: falha da operadora':'roteador também caiu: energia, roteador ou cabo'}</span></div>`).join('')}</div>`:''}
+  </div>`;
+}
+function fjBindVigia(){
+  const s=$('#vg-modo');if(!s)return;
+  s.onchange=()=>{$('#vg-hr').style.display=s.value==='horario'?'flex':'none'};
+  $('#vg-salvar').onclick=()=>{
+    const cfg={modo:s.value,abre:val('vg-abre')||'08:00',fecha:val('vg-fecha')||'22:00'};
+    const fim=r=>{FJ.vigia=FJ.vigia||{};FJ.vigia[FJLOJA]=Object.assign(FJ.vigia[FJLOJA]||{dias:{},quedas:[]},r||cfg);if(!REMOTE)localStorage.setItem('infravex-farejos',JSON.stringify(FJ));fjRender();toast('Alertas do vigia salvos')};
+    if(!REMOTE)return fim(cfg);
+    $('#vg-salvar').disabled=true;gs('salvarVigiaCfg',FJLOJA,cfg).then(fim).catch(e=>{$('#vg-salvar').disabled=false;alert('Erro: '+(e.message||e))});
+  };
+}
 function fjSrvCard(lojaId){
   const c=fjChave(lojaId);
   const info=c?`Chave criada em ${fmtDH(c.criadaEm)}${c.ultimoUso?` • último envio ${fmtDH(c.ultimoUso)}${c.host?' de '+h(c.host):''}`:' • ainda sem envio'}. A chave só envia farejadas desta loja: não lê chamados, documentação nem outros clientes.`
@@ -1043,6 +1103,7 @@ function fjSrvCard(lojaId){
   return `<div class="card" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Servidor da loja</b> ${fjSrvTag(lojaId)}<div style="flex:1"></div>${c?'<button class="btn sm" id="fj-srv-nova">Gerar nova chave</button> <button class="btn sm danger" id="fj-srv-rev">Revogar</button>':'<button class="btn sm primary" id="fj-srv-nova">Gerar chave do servidor</button>'}</div><div class="hint" style="margin-top:6px">${info}</div>${c&&c.ultimoErro?`<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fdecea;color:#922;font-size:13px"><b>Último erro</b> (${fmtDH(c.ultimoErroEm)}${c.host?' em '+h(c.host):''}): ${h(c.ultimoErro)}</div>`:''}</div>`;
 }
 function fjBindSrv(){
+  fjBindVigia();
   const nova=$('#fj-srv-nova'),rev=$('#fj-srv-rev');
   if(nova)nova.onclick=()=>{
     if(fjChave(FJLOJA)&&!confirm('Gerar uma nova chave? A chave atual para de funcionar e o servidor precisa receber a nova (rode o instalador de novo).'))return;
