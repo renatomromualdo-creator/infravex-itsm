@@ -134,6 +134,9 @@ tr:last-child td{border-bottom:0}
 .eq-dot{width:10px;height:10px;border-radius:50%;flex:none;background:#cbd5e1}.eq-dot.d-ok{background:#1e8449;box-shadow:0 0 0 3px #d5f0de}.eq-dot.d-bad{background:#c0392b;box-shadow:0 0 0 3px #f8d7d3}.eq-dot.d-warn{background:#d68910;box-shadow:0 0 0 3px #fbecc8}
 .eq-tipo{margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eq-tipo code{font-size:12px;color:#475569}
 .eq-det{font-size:12px;margin-top:4px}
+.vg-sem{display:grid;grid-template-columns:1fr;gap:6px;margin-top:4px;max-width:420px}
+.vg-dia{display:flex;align-items:center;gap:8px}.vg-dia .chk{width:105px;margin:0;flex:none}.vg-dia input[type=time]{width:auto;padding:5px 8px}
+.vg-dia .vg-fch{display:none}.vg-dia.fechado input[type=time],.vg-dia.fechado>.muted:not(.vg-fch){display:none}.vg-dia.fechado .vg-fch{display:inline}
 .eq-ag{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.eq-ag .tag{font-size:11px}.eq-ag .muted{font-size:11px;margin-left:2px}
 .eq-st{margin-top:8px;font-size:12px;display:flex;flex-direction:column;gap:1px}.eq-st span{color:#64748b}.st-ok b{color:#1e8449}.st-bad b{color:#c0392b}.st-warn b{color:#b9770e}.st-n b{color:#64748b}
 .rpt .kp.sec b{font-size:16px;color:#0f172a}
@@ -1275,10 +1278,15 @@ function fjVigTag(lojaId){
   if(min>=10)return v.modo==='off'||!vigiaAberta(v,new Date())?'<span class="tag">desligado</span>':`<span class="tag t-warn">sem sinal há ${fjDur(min)}</span>`;
   return '<span class="tag t-ok">online</span>';
 }
+const VG_DIAS=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+const VG_HINT={off:'Nenhum alerta de queda para esta loja. As quedas continuam registradas e entram no Resumo mensal.',
+  horario:'Use quando o computador da loja é desligado ao fechar: só avisa nos dias e horários de funcionamento e não avisa se ainda não ligaram o computador.',
+  '24h':'Avisa a qualquer hora (respeitando o silêncio das 22h às 7h, se ligado).'};
 function fjVigiaCard(lojaId){
   const c=fjChave(lojaId);if(!c)return '';
   const v=fjVig(lojaId)||{};
   const modo=v.modo||'24h',abre=v.abre||'08:00',fecha=v.fecha||'22:00';
+  const sem=Array.isArray(v.semana)&&v.semana.length===7?v.semana:VG_DIAS.map(()=>({abre,fecha}));
   const mes=vigiaMes(lojaId,COMP);
   const quedas=(v.quedas||[]).slice(0,10);
   return `<div class="card" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Vigia de link</b> ${fjVigTag(lojaId)}</div>
@@ -1289,17 +1297,28 @@ function fjVigiaCard(lojaId){
       <option value="24h" ${modo==='24h'?'selected':''}>Sempre (servidor ligado 24 h)</option>
       <option value="horario" ${modo==='horario'?'selected':''}>Só com a loja aberta</option>
       <option value="off" ${modo==='off'?'selected':''}>Desativados (só registra)</option></select></div>
-    <div id="vg-hr" style="display:${modo==='horario'?'flex':'none'};gap:8px;align-items:flex-end"><div><label>Abre</label><input type="time" id="vg-abre" value="${h(abre)}" style="width:auto"></div><div><label>Fecha</label><input type="time" id="vg-fecha" value="${h(fecha)}" style="width:auto"></div></div>
     <button class="btn sm primary" id="vg-salvar">Salvar</button></div>
-   <div class="hint" style="margin-top:6px">${modo==='off'?'Nenhum alerta de queda para esta loja. As quedas continuam registradas e entram no Resumo mensal.':modo==='horario'?'Use quando o computador da loja é desligado ao fechar: só avisa no horário de funcionamento e não avisa se ainda não ligaram o computador.':'Avisa a qualquer hora (respeitando o silêncio das 22h às 7h, se ligado).'} Quedas de menos de 2 min só ficam registradas.</div>
+   <div id="vg-hr" style="display:${modo==='horario'?'block':'none'};margin-top:12px">
+    <label>Horário de funcionamento</label>
+    <div class="vg-sem">${[1,2,3,4,5,6,0].map(i=>{const nm=VG_DIAS[i],x=sem[i];return `<div class="vg-dia ${x?'':'fechado'}" data-vgd="${i}"><label class="chk"><input type="checkbox" data-vga="${i}" ${x?'checked':''}> <b>${nm}</b></label><input type="time" data-vgab="${i}" value="${h(x?x.abre:abre)}" ${x?'':'disabled'}><span class="muted">às</span><input type="time" data-vgfe="${i}" value="${h(x?x.fecha:fecha)}" ${x?'':'disabled'}><span class="muted vg-fch">fechada</span></div>`}).join('')}</div>
+    <button class="btn sm" id="vg-copiar" style="margin-top:6px">Copiar o horário de segunda para os outros dias abertos</button>
+    <div class="hint">Desmarque os dias em que a loja não abre. Se fechar depois da meia-noite (ex.: 18:00 às 02:00), o horário vale até a madrugada do dia seguinte.</div>
+   </div>
+   <div class="hint" id="vg-hint" style="margin-top:6px">${VG_HINT[modo]} Quedas de menos de 2 min só ficam registradas.</div>
    ${quedas.length?`<div style="margin-top:10px"><b style="font-size:13px">Últimas quedas</b>${quedas.map(q=>`<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin-top:4px"><span>${fmtDH(q.ini)} → ${fmtDH(q.fim)}</span><b>${fjDur(q.min)}</b><span class="muted">${q.roteador?'roteador ok: falha da operadora':'roteador também caiu: energia, roteador ou cabo'}</span></div>`).join('')}</div>`:''}
   </div>`;
 }
 function fjBindVigia(){
   const s=$('#vg-modo');if(!s)return;
-  s.onchange=()=>{$('#vg-hr').style.display=s.value==='horario'?'flex':'none'};
+  s.onchange=()=>{$('#vg-hr').style.display=s.value==='horario'?'block':'none';$('#vg-hint').textContent=VG_HINT[s.value]+' Quedas de menos de 2 min só ficam registradas.'};
+  const q=(a,i)=>document.querySelector(`[${a}="${i}"]`);
+  document.querySelectorAll('[data-vga]').forEach(c=>c.onchange=()=>{const i=c.dataset.vga;q('data-vgab',i).disabled=q('data-vgfe',i).disabled=!c.checked;q('data-vgd',i).classList.toggle('fechado',!c.checked)});
+  $('#vg-copiar').onclick=()=>{const ab=q('data-vgab',1).value,fe=q('data-vgfe',1).value;for(let i=0;i<7;i++)if(q('data-vga',i).checked){q('data-vgab',i).value=ab;q('data-vgfe',i).value=fe}};
   $('#vg-salvar').onclick=()=>{
-    const cfg={modo:s.value,abre:val('vg-abre')||'08:00',fecha:val('vg-fecha')||'22:00'};
+    const semana=VG_DIAS.map((_,i)=>q('data-vga',i).checked?{abre:q('data-vgab',i).value||'08:00',fecha:q('data-vgfe',i).value||'22:00'}:null);
+    if(s.value==='horario'&&!semana.some(Boolean))return alert('Marque pelo menos um dia em que a loja abre.');
+    const seg=semana[1]||semana.find(Boolean)||{abre:'08:00',fecha:'22:00'};
+    const cfg={modo:s.value,abre:seg.abre,fecha:seg.fecha,semana};
     const fim=r=>{FJ.vigia=FJ.vigia||{};FJ.vigia[FJLOJA]=Object.assign(FJ.vigia[FJLOJA]||{dias:{},quedas:[]},r||cfg);if(!REMOTE)localStorage.setItem('infravex-farejos',JSON.stringify(FJ));fjRender();toast('Alertas do vigia salvos')};
     if(!REMOTE)return fim(cfg);
     $('#vg-salvar').disabled=true;gs('salvarVigiaCfg',FJLOJA,cfg).then(fim).catch(e=>{$('#vg-salvar').disabled=false;alert('Erro: '+(e.message||e))});
