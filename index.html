@@ -132,6 +132,7 @@ tr:last-child td{border-bottom:0}
 .eq-dot{width:10px;height:10px;border-radius:50%;flex:none;background:#cbd5e1}.eq-dot.d-ok{background:#1e8449;box-shadow:0 0 0 3px #d5f0de}.eq-dot.d-bad{background:#c0392b;box-shadow:0 0 0 3px #f8d7d3}.eq-dot.d-warn{background:#d68910;box-shadow:0 0 0 3px #fbecc8}
 .eq-tipo{margin-top:6px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}.eq-tipo code{font-size:12px;color:#475569}
 .eq-det{font-size:12px;margin-top:4px}
+.eq-ag{margin-top:8px;display:flex;flex-wrap:wrap;gap:4px;align-items:center}.eq-ag .tag{font-size:11px}.eq-ag .muted{font-size:11px;margin-left:2px}
 .eq-st{margin-top:8px;font-size:12px;display:flex;flex-direction:column;gap:1px}.eq-st span{color:#64748b}.st-ok b{color:#1e8449}.st-bad b{color:#c0392b}.st-warn b{color:#b9770e}.st-n b{color:#64748b}
 .rpt .kp.sec b{font-size:16px;color:#0f172a}
 .vg-kp{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.vg-kp div{border:1px solid #e2e8f0;border-radius:8px;text-align:center;padding:8px 4px}.vg-kp b{display:block;font-size:18px;color:var(--brand)}.vg-kp span{font-size:11px;color:var(--muted);text-transform:uppercase;font-weight:600}
@@ -919,6 +920,10 @@ VIEWS.ativos=()=>{
   const n=k=>todos.filter(a=>st.get(a.id).k===k).length;
   const crit=todos.filter(a=>a.critico&&st.get(a.id).k==='off').length;
   const venc=todos.filter(a=>a.vencimento&&(new Date(a.vencimento)-Date.now())/864e5<=30).length;
+  const agM=new Map(todos.map(a=>[a.id,agDe(a)]));
+  const lojasVis=lojasOp().filter(l=>!ALOJA||l.id===ALOJA).map(l=>l.id);
+  const soltos={};lojasVis.forEach(id=>{const x=agSemCadastro(id);if(x.length)soltos[id]=x});
+  const nAg=todos.filter(a=>agM.get(a.id)&&agPior(agM.get(a.id))!=='ok').length+Object.values(soltos).flat().filter(g=>agPior(g)!=='ok').length;
   const b=ABUSCA.toLowerCase();
   const list=todos.filter(a=>{const s=st.get(a.id).k;
     if(AFILTRO==='off'&&s!=='off')return false;
@@ -926,30 +931,119 @@ VIEWS.ativos=()=>{
     if(AFILTRO==='crit'&&!a.critico)return false;
     if(AFILTRO==='venc'&&!(a.vencimento&&(new Date(a.vencimento)-Date.now())/864e5<=30))return false;
     if(AFILTRO==='semip'&&s!=='semip'&&s!=='nome')return false;
+    if(AFILTRO==='ag'&&!(agM.get(a.id)&&agPior(agM.get(a.id))!=='ok'))return false;
     return !b||[a.nome,a.tipo,a.detalhe,a.ip,a.mac,lojaNome(a.lojaId)].join(' ').toLowerCase().includes(b);
   });
   const ordem={off:0,nome:1,semleit:2,aguard:3,on:4,semmon:5,semip:6,carregando:7};
   const grupos={};list.forEach(a=>(grupos[a.lojaId]=grupos[a.lojaId]||[]).push(a));
+  const soltosVis={};if(!AFILTRO||AFILTRO==='ag')Object.keys(soltos).forEach(id=>{const x=soltos[id].filter(g=>(AFILTRO!=='ag'||agPior(g)!=='ok')&&(!b||[g.host,g.modelo,g.ip,g.usuario].join(' ').toLowerCase().includes(b)));if(x.length){soltosVis[id]=x;grupos[id]=grupos[id]||[]}});
+  const cardAg=(lid,g)=>`<div class="eq-card" data-ag="${lid}|${h(g.host)}"><div class="eq-hd"><span class="eq-dot d-n"></span><b class="eq-nome">${h(g.host)}</b><span class="tag t-warn" title="PC com agente que não está no inventário">sem cadastro</span></div><div class="eq-tipo"><span class="tag t-n">${g.servidor?'Servidor':'PC'}</span>${g.ip?' <code>'+h(g.ip)+'</code>':''}</div><div class="eq-det muted">${h([g.modelo,g.usuario].filter(Boolean).join(' • '))}</div>${agSelosHtml(g)}</div>`;
   const chip=(k,txt,num,cls)=>`<button class="eq-chip ${AFILTRO===k?'on':''} ${cls||''}" data-af="${k}">${txt}${num!=null?` <b>${num}</b>`:''}</button>`;
   const card=a=>{const s=st.get(a.id);return `<div class="eq-card ${s.k==='off'?'eq-off':''}" data-eq="${a.id}">
      <div class="eq-hd"><span class="eq-dot d-${s.cls}" title="${h(s.txt)}"></span><b class="eq-nome">${h(a.nome)}</b>${a.critico?'<span class="tag t-b" title="Gera alerta no Telegram se ficar offline">crítico</span>':''}</div>
      <div class="eq-tipo"><span class="tag t-n">${h(a.tipo)}</span>${a.ip?` <code>${h(a.ip)}</code>`:''}</div>
      ${a.detalhe?`<div class="eq-det muted">${h(a.detalhe)}</div>`:''}
      <div class="eq-st st-${s.cls}"><b>${s.txt}</b>${s.sub?`<span>${s.sub}</span>`:''}</div>
+     ${agM.get(a.id)?agSelosHtml(agM.get(a.id)):''}
      ${a.vencimento?`<div style="margin-top:6px">${vencTag(a)}</div>`:''}
     </div>`};
   $('#main').innerHTML=`<h1 class="page">Equipamentos</h1><p class="sub">Inventário de cada loja com status ao vivo: o servidor da loja testa cada equipamento a cada 5 minutos</p>
-  <div class="toolbar"><select id="al" style="width:auto">${lojaOptions(ALOJA,true)}</select><input id="ab" placeholder="Buscar nome, IP, modelo..." value="${h(ABUSCA)}" style="width:220px"><div class="spacer"></div><button class="btn" id="eq-comp" title="Preenche IP/MAC dos equipamentos sem IP com o que a última farejada encontrou">Completar com a farejada</button><button class="btn primary" onclick="editAtivo()">+ Novo equipamento</button></div>
-  <div class="eq-chips">${chip('','Todos',todos.length)}${chip('on','🟢 Online',n('on'))}${chip('off','🔴 Offline',n('off'),n('off')?'bad':'')}${chip('crit','Críticos',todos.filter(a=>a.critico).length)}${crit?`<span class="tag t-bad">${crit} crítico(s) offline</span>`:''}${chip('semip','Sem IP / nome não achado',n('semip')+n('nome'))}${chip('venc','Vencimentos (30 dias)',venc,venc?'warn':'')}</div>
-  ${list.length?Object.keys(grupos).sort((x,y)=>lojaNome(x).localeCompare(lojaNome(y))).map(lid=>{const v=fjVig(lid);const on=grupos[lid].filter(a=>st.get(a.id).k==='on').length;return `<div class="eq-grupo"><div class="eq-ghd"><b>${h(lojaNome(lid))}</b><span class="muted">${on} de ${grupos[lid].length} online${v&&v.sinal?' • último teste '+fmtDH(v.sinal):''}</span></div>
-    <div class="eq-grid">${grupos[lid].sort((x,y)=>(ordem[st.get(x.id).k]-ordem[st.get(y.id).k])||(y.critico?1:0)-(x.critico?1:0)||String(x.nome).localeCompare(String(y.nome))).map(card).join('')}</div></div>`}).join(''):`<div class="card empty">${todos.length?'Nenhum equipamento com esse filtro.':'Nenhum equipamento cadastrado.'}</div>`}`;
+  <div class="toolbar"><select id="al" style="width:auto">${lojaOptions(ALOJA,true)}</select><input id="ab" placeholder="Buscar nome, IP, modelo..." value="${h(ABUSCA)}" style="width:220px"><div class="spacer"></div><button class="btn" id="eq-ag" title="Instalar o agente de saúde nos PCs Windows da loja">🖥 Agente nos PCs</button><button class="btn" id="eq-comp" title="Preenche IP/MAC dos equipamentos sem IP com o que a última farejada encontrou">Completar com a farejada</button><button class="btn primary" onclick="editAtivo()">+ Novo equipamento</button></div>
+  <div class="eq-chips">${chip('','Todos',todos.length)}${chip('on','🟢 Online',n('on'))}${chip('off','🔴 Offline',n('off'),n('off')?'bad':'')}${chip('crit','Críticos',todos.filter(a=>a.critico).length)}${crit?`<span class="tag t-bad">${crit} crítico(s) offline</span>`:''}${chip('semip','Sem IP / nome não achado',n('semip')+n('nome'))}${chip('ag','Saúde do PC',nAg,nAg?'warn':'')}${chip('venc','Vencimentos (30 dias)',venc,venc?'warn':'')}</div>
+  ${Object.keys(grupos).length?Object.keys(grupos).sort((x,y)=>lojaNome(x).localeCompare(lojaNome(y))).map(lid=>{const v=fjVig(lid);const on=grupos[lid].filter(a=>st.get(a.id).k==='on').length;return `<div class="eq-grupo"><div class="eq-ghd"><b>${h(lojaNome(lid))}</b><span class="muted">${on} de ${grupos[lid].length} online${v&&v.sinal?' • último teste '+fmtDH(v.sinal):''}</span></div>
+    <div class="eq-grid">${(soltosVis[lid]||[]).map(g=>cardAg(lid,g)).join('')}${grupos[lid].sort((x,y)=>(ordem[st.get(x.id).k]-ordem[st.get(y.id).k])||(y.critico?1:0)-(x.critico?1:0)||String(x.nome).localeCompare(String(y.nome))).map(card).join('')}</div></div>`}).join(''):`<div class="card empty">${todos.length?'Nenhum equipamento com esse filtro.':'Nenhum equipamento cadastrado.'}</div>`}`;
   $('#al').onchange=e=>{ALOJA=e.target.value;VIEWS.ativos()};
   $('#ab').oninput=e=>{ABUSCA=e.target.value;clearTimeout(window._eqb);window._eqb=setTimeout(()=>{VIEWS.ativos();const i=$('#ab');i.focus();i.setSelectionRange(i.value.length,i.value.length)},250)};
   document.querySelectorAll('[data-af]').forEach(x=>x.onclick=()=>{AFILTRO=x.dataset.af;VIEWS.ativos()});
-  document.querySelectorAll('[data-eq]').forEach(x=>x.onclick=()=>editAtivo(x.dataset.eq));
+  document.querySelectorAll('[data-eq]').forEach(x=>x.onclick=()=>{const a=S.ativos.find(y=>y.id===x.dataset.eq),g=a&&agM.get(a.id);if(g)agDetalhe(a.lojaId,g.host,a.id);else editAtivo(x.dataset.eq)});
+  document.querySelectorAll('[data-ag]').forEach(x=>x.onclick=()=>{const [lid,host]=x.dataset.ag.split('|');agDetalhe(lid,host)});
+  $('#eq-ag').onclick=agInstalar;
   $('#eq-comp').onclick=eqCompletar;
 };
-/* preenche IP/MAC dos equipamentos sem IP com a última farejada da loja (por nome ou MAC) */
+/* ---------- agente dos PCs: saúde do Windows ---------- */
+const FJ_INSTALAR_AG='irm https://renatomromualdo-creator.github.io/infravex-itsm/farejador/instalar-agente.ps1 | iex';
+const agLoja=lojaId=>((FJ&&FJ.agentes)||{})[lojaId]||{};
+function agDe(a){
+  const L=agLoja(a.lojaId),nm=String(a.nome||'').trim().toUpperCase(),mac=macNorm(a.mac||''),ip=ipDe(a);
+  return L[nm]||Object.values(L).find(g=>(mac&&g.mac===mac)||(ip&&g.ip===ip))||null;
+}
+function agSemCadastro(lojaId){
+  const usados=new Set(S.ativos.filter(a=>a.lojaId===lojaId).map(agDe).filter(Boolean).map(g=>g.host));
+  return Object.values(agLoja(lojaId)).filter(g=>!usados.has(g.host));
+}
+const diasDesde=s=>s?Math.floor((Date.now()-new Date(s))/864e5):null;
+/* selos de saúde: [classe, texto, detalhe] */
+function agSelos(g){
+  const r=[],u=g.updates||{},av=g.av||{};
+  if(u.crit)r.push(['bad',u.crit+' atualiz. crítica(s)']);
+  if(u.pend&&u.pend>u.crit)r.push(['warn',(u.pend-(u.crit||0))+' atualização(ões)']);
+  if(u.erro)r.push(['n','Windows Update com erro']);
+  const du=diasDesde(u.ultima);if(du!=null&&du>45)r.push(['warn','sem atualizar há '+du+'d']);
+  if(g.reiniciar)r.push(['warn','reiniciar pendente']);
+  (g.discos||[]).forEach(d=>{const p=d.total?100*d.livre/d.total:100;if(p<10)r.push(['bad','disco '+d.letra+' '+Math.round(100-p)+'% cheio']);else if(p<20)r.push(['warn','disco '+d.letra+' '+Math.round(100-p)+'% cheio'])});
+  if(av.nome&&!av.ativo)r.push(['bad','antivírus desligado']);else if(!av.nome&&!g.servidor)r.push(['bad','sem antivírus']);else if(av.nome&&!av.atualizado)r.push(['warn','antivírus desatualizado']);
+  if(g.firewall===false)r.push(['warn','firewall desligado']);
+  const dl=diasDesde(g.em);if(dl>3)r.push(['n','última leitura há '+dl+'d']);
+  return r;
+}
+const agPior=g=>{const s=agSelos(g).map(x=>x[0]);return s.includes('bad')?'bad':s.includes('warn')?'warn':'ok'};
+function agSelosHtml(g){
+  const s=agSelos(g);
+  return `<div class="eq-ag">${s.length?s.map(x=>`<span class="tag t-${x[0]==='n'?'n':x[0]}">${h(x[1])}</span>`).join(''):'<span class="tag t-ok">✓ PC saudável</span>'}<span class="muted" title="Agente de saúde do PC">🖥 leitura ${fmtDH(g.em)}</span></div>`;
+}
+function agDetalhe(lojaId,host,ativoId){
+  const g=agLoja(lojaId)[host];if(!g)return;
+  const u=g.updates||{},av=g.av||{};
+  const lin=(k,v)=>v?`<tr><td class="muted" style="width:38%">${k}</td><td>${v}</td></tr>`:'';
+  const discos=(g.discos||[]).map(d=>{const p=d.total?Math.round(100*(d.total-d.livre)/d.total):0;const c=p>=90?'#c0392b':p>=80?'#d68910':'#1e8449';return `<div style="margin:4px 0"><b>${h(d.letra)}</b> ${h(String(d.livre).replace('.',','))} GB livres de ${h(String(d.total).replace('.',','))} GB<div style="height:6px;background:#e2e8f0;border-radius:3px;margin-top:3px"><div style="width:${p}%;height:6px;background:${c};border-radius:3px"></div></div></div>`}).join('');
+  const a=ativoId&&S.ativos.find(x=>x.id===ativoId);
+  modal('🖥 '+(a?a.nome:host),`${agSelosHtml(g)}
+   <h3 style="margin:14px 0 6px;font-size:14px">Atualizações do Windows</h3>
+   <table class="resp" style="font-size:13px">${lin('Pendentes',u.erro?'<span class="muted">não foi possível verificar: '+h(u.erro)+'</span>':(u.pend?`<b>${u.pend}</b>${u.crit?` (${u.crit} crítica(s))`:''}${u.seg?` • ${u.seg} de segurança`:''}`:'Nenhuma ✓'))}${lin('Última instalada',u.ultima?fmtDH(u.ultima)+' ('+diasDesde(u.ultima)+' dias)':'')}${lin('Reinicialização',g.reiniciar?'<b style="color:#b9770e">pendente</b>':'não precisa')}</table>
+   ${(u.lista||[]).length?`<details style="margin-top:6px"><summary class="muted" style="cursor:pointer;font-size:13px">Ver atualizações pendentes</summary><ul style="font-size:12px;margin:6px 0;padding-left:18px">${u.lista.map(t=>`<li>${h(t)}</li>`).join('')}</ul></details>`:''}
+   <h3 style="margin:14px 0 6px;font-size:14px">Segurança</h3>
+   <table class="resp" style="font-size:13px">${lin('Antivírus',av.nome?`${h(av.nome)}: ${av.ativo?'ativo':'<b style="color:#c0392b">desligado</b>'}${av.atualizado?'':' • <b style="color:#b9770e">desatualizado</b>'}${av.assinatura?' • assinatura '+fmtDH(av.assinatura):''}`:(g.servidor?'não informado (servidor)':'<b style="color:#c0392b">nenhum encontrado</b>'))}${lin('Firewall',g.firewall==null?'':g.firewall?'ativo em todos os perfis':'<b style="color:#b9770e">desligado em algum perfil</b>')}</table>
+   <h3 style="margin:14px 0 6px;font-size:14px">Disco</h3>${discos||'<div class="muted">—</div>'}
+   <h3 style="margin:14px 0 6px;font-size:14px">Inventário</h3>
+   <table class="resp" style="font-size:13px">${lin('Nome do PC',h(g.host)+(g.dominio?' <span class="muted">('+h(g.dominio)+')</span>':''))}${lin('Usuário logado',h(g.usuario))}${lin('Windows',h(g.so)+(g.versao?' '+h(g.versao):'')+' <span class="muted">build '+h(g.build)+'</span>')}${lin('Fabricante / modelo',h([g.fabricante,g.modelo].filter(Boolean).join(' ')))}${lin('Nº de série',h(g.serial))}${lin('Processador',h(g.cpu))}${lin('Memória',g.ram?String(g.ram).replace('.',',')+' GB':'')}${lin('IP / MAC',h([g.ip,g.mac].filter(Boolean).join(' • ')))}${lin('Ligado desde',g.boot?fmtDH(g.boot):'')}${lin('Agente',h('versão '+g.v)+' • leitura '+fmtDH(g.em))}</table>
+   <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">${a?`<button class="btn sm" id="ag-ed">Editar equipamento</button>`:`<button class="btn sm primary" id="ag-cad">Cadastrar como equipamento</button>`}<button class="btn sm danger" id="ag-del">Remover leitura</button></div>`);
+  if(a)$('#ag-ed').onclick=()=>{closeModal();editAtivo(a.id)};
+  else $('#ag-cad').onclick=()=>{closeModal();editAtivo(null,{lojaId,tipo:g.servidor?'Servidor':'PC / Caixa',nome:g.host,ip:g.ip,mac:g.mac,detalhe:[g.fabricante,g.modelo,g.serial?'S/N '+g.serial:''].filter(Boolean).join(' • ')})};
+  $('#ag-del').onclick=()=>{if(!confirm('Remover a leitura do agente deste PC? Se o agente continuar instalado, ela volta na próxima leitura.'))return;
+    const done=()=>{delete agLoja(lojaId)[host];if(!REMOTE)localStorage.setItem('infravex-farejos',JSON.stringify(FJ));closeModal();VIEWS[VIEW]()};
+    if(!REMOTE)return done();gs('excluirAgente',lojaId,host).then(done).catch(e=>alert('Erro: '+(e.message||e)))};
+}
+function agInstalar(){
+  const ops=lojasOp();if(!ops.length)return alert('Cadastre uma loja primeiro.');
+  let lid=ALOJA||ops[0].id;
+  const code='flex:1;font-size:12px;word-break:break-all;background:#f1f5f9;padding:8px;border-radius:6px';
+  const chaveDe=id=>((FJ&&FJ.chavesAg)||[]).find(c=>c.lojaId===id);
+  const pedir=(id,nova)=>{
+    if(!REMOTE){const k='fa_'+Array.from(crypto.getRandomValues(new Uint8Array(32)),x=>x.toString(16).padStart(2,'0')).join('');FJ.chavesAg=(FJ.chavesAg||[]).filter(c=>c.lojaId!==id).concat([{lojaId:id,k,criadaEm:new Date().toISOString()}]);localStorage.setItem('infravex-farejos',JSON.stringify(FJ));return Promise.resolve(k)}
+    return gs('chaveAgente',id,!!nova).then(k=>{FJ.chavesAg=(FJ.chavesAg||[]).filter(c=>c.lojaId!==id).concat([{lojaId:id,k,criadaEm:new Date().toISOString()}]);return k});
+  };
+  const render=()=>{
+    const c=chaveDe(lid),pcs=Object.values(agLoja(lid));
+    $('#ag-corpo').innerHTML=c?`<div style="display:flex;gap:8px;margin-bottom:12px"><code style="${code}">${h(c.k)}</code><button class="btn sm primary" id="ag-k-cop">Copiar chave</button></div>
+     <ol style="padding-left:18px;line-height:1.7;margin:0">
+     <li>Acesse o PC pelo AnyDesk e abra o <b>PowerShell como Administrador</b>.</li>
+     <li>Cole este comando e tecle Enter:<div style="display:flex;gap:8px;margin:6px 0"><code style="${code}">${h(FJ_INSTALAR_AG)}</code><button class="btn sm" id="ag-s-cop">Copiar</button></div></li>
+     <li>Cole a <b>chave</b> acima e confirme a loja. A primeira leitura aparece em Equipamentos em 1 a 5 minutos.</li></ol>
+     <p class="hint" style="margin-top:10px">A mesma chave serve para todos os PCs desta loja. Ela só envia a leitura do PC: não lê chamados, documentação nem outros clientes. Roda 10 min depois de ligar o PC e todo dia às 12h, como SYSTEM, sem janela. Só lê informações: não instala nem altera nada.</p>
+     <div style="display:flex;gap:8px;align-items:center;margin-top:8px"><span class="muted" style="font-size:13px">${pcs.length?pcs.length+' PC(s) com agente nesta loja':'Nenhum PC com agente ainda'}</span><div class="spacer"></div><button class="btn sm" id="ag-nova">Gerar nova chave</button></div>`
+     :`<p>Esta loja ainda não tem chave de agente.</p><button class="btn primary" id="ag-gerar">Gerar chave do agente</button>`;
+    const cop=(id,txt,ok)=>{const b=$(id);if(b)b.onclick=()=>navigator.clipboard.writeText(txt).then(()=>{b.textContent=ok}).catch(()=>alert('Selecione o texto e copie manualmente.'))};
+    if(c){cop('#ag-k-cop',c.k,'Copiada ✓');cop('#ag-s-cop',FJ_INSTALAR_AG,'Copiado ✓')}
+    const g=$('#ag-gerar'),n=$('#ag-nova');
+    if(g)g.onclick=()=>{g.disabled=true;pedir(lid).then(render).catch(e=>{g.disabled=false;alert('Erro: '+(e.message||e))})};
+    if(n)n.onclick=()=>{if(!confirm('Gerar uma nova chave? Os PCs que usam a chave atual param de enviar até você rodar o instalador neles de novo (opção 1).'))return;n.disabled=true;pedir(lid,true).then(render).catch(e=>{n.disabled=false;alert('Erro: '+(e.message||e))})};
+  };
+  modal('Agente nos PCs',`<div style="display:flex;align-items:center;gap:10px;margin-bottom:12px"><div style="font-size:30px">🖥</div><div><b>Saúde dos PCs Windows</b><div class="hint">Atualizações pendentes, disco, antivírus, firewall e inventário (modelo, série, memória).</div></div></div>
+   <label>Loja</label><select id="ag-loja" style="margin-bottom:12px">${lojaOptions(lid)}</select><div id="ag-corpo"></div>`);
+  $('#ag-loja').onchange=e=>{lid=e.target.value;render()};
+  if(FJ)render();else{$('#ag-corpo').innerHTML='<div class="muted">Carregando…</div>';fjCarregar().then(render).catch(e=>alert('Erro: '+(e.message||e)))}
+}
+
 function eqCompletar(){
   const go2=()=>{
     const props=[];
