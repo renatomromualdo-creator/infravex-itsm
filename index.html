@@ -372,12 +372,12 @@ async function boot(){
 /* Mês padrão: fica no mês anterior até ele ser encerrado
    (todas as lojas com fechamento salvo); depois, mês atual. */
 const temFech=(lojaId,c)=>S.fechamentos.some(f=>f.lojaId===lojaId&&f.comp===c);
-function mesEncerrado(c){return S.lojas.every(l=>temFech(l.id,c))}
+function mesEncerrado(c){return lojasOp().every(l=>temFech(l.id,c))}
 function compPadrao(){
   const cur=`${today.getFullYear()}-${pad(today.getMonth()+1)}`,ant=prevMonth(cur);
-  return S&&S.lojas.length&&!mesEncerrado(ant)?ant:cur;
+  return S&&lojasOp().length&&!mesEncerrado(ant)?ant:cur;
 }
-function pendenciasMes(c){return S.lojas.filter(l=>!temFech(l.id,c))}
+function pendenciasMes(c){return lojasOp().filter(l=>!temFech(l.id,c))}
 function rerender(){applyBrand();go(VIEW)}
 document.addEventListener('visibilitychange',async()=>{
   if(!REMOTE||document.hidden||dirty||saving||!S)return;
@@ -402,6 +402,10 @@ const monthStart=c=>{const[y,m]=c.split('-').map(Number);return new Date(y,m-1,1
 const inMonth=(s,c)=>s&&s.slice(0,7)===c;
 const loja=id=>S.lojas.find(l=>l.id===id);
 const cliente=id=>S.clientes.find(c=>c.id===id);
+/* parceiro: cliente de quem eu presto serviço indireto (ex.: Prime Automação). As lojas dele ficam
+   na Documentação, Chamados e Equipamentos, mas fora do Painel, Fechamento, Relatórios e encerramento do mês. */
+const ehParc=l=>{const c=l&&cliente(l.clienteId);return !!(c&&c.parceiro)};
+const lojasOp=()=>S.lojas.filter(l=>!ehParc(l));
 const lojaNome=id=>{const l=loja(id);if(!l)return '—';const c=cliente(l.clienteId);return `${c?c.nome:''} — ${l.nome}`};
 const money=v=>`<span class="money"><span class="mv" data-val="${h(brl(v))}">R$ ••••</span><button type="button" class="ib eye" data-money title="Mostrar">👁</button></span>`;
 document.addEventListener('click',e=>{
@@ -464,8 +468,8 @@ function compSelect(id='comp'){
   return `<select id="${id}" style="width:auto">${opts.join('')}</select>`;
 }
 function bindComp(cb){$('#comp').onchange=e=>{COMP=e.target.value;cb()}}
-function lojaOptions(sel,todas){
-  return (todas?`<option value="">Todas as lojas</option>`:'')+S.lojas.map(l=>`<option value="${l.id}" ${l.id===sel?'selected':''}>${h(lojaNome(l.id))}</option>`).join('');
+function lojaOptions(sel,todas,soOp){
+  return (todas?`<option value="">Todas as lojas</option>`:'')+(soOp?lojasOp():S.lojas).map(l=>`<option value="${l.id}" ${l.id===sel?'selected':''}>${h(lojaNome(l.id))}</option>`).join('');
 }
 function tagStatus(s){return `<span class="tag ${s==='Resolvido'?'t-ok':s==='Aguardando cliente'?'t-warn':s==='Em andamento'?'t-b':'t-n'}">${h(s)}</span>`}
 function tagPrio(p){return `<span class="tag ${p==='Urgente'?'t-bad':p==='Alta'?'t-warn':'t-n'}">${h(p)}</span>`}
@@ -482,7 +486,7 @@ const val=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'
 const VIEWS={};
 /* ================== PAINEL ================== */
 VIEWS.dashboard=()=>{
-  const rows=S.lojas.map(l=>({l,m:metricas(l.id,COMP),s:saude(l.id,COMP),sp:saude(l.id,prevMonth(COMP))})).sort((a,b)=>a.s.score-b.s.score);
+  const rows=lojasOp().map(l=>({l,m:metricas(l.id,COMP),s:saude(l.id,COMP),sp:saude(l.id,prevMonth(COMP))})).sort((a,b)=>a.s.score-b.s.score);
   const tot=k=>rows.reduce((a,r)=>a+r.m[k].length,0);
   const allRes=rows.flatMap(r=>r.m.resolvidos);
   const sla=allRes.length?Math.round(allRes.filter(slaOk).length/allRes.length*100):null;
@@ -494,7 +498,7 @@ VIEWS.dashboard=()=>{
   <h1 class="page">Painel</h1><p class="sub">Visão geral dos clientes na competência selecionada</p>
   <div class="toolbar">Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" onclick="editChamado()">+ Novo chamado</button></div>
   <div class="grid g5">
-    ${kpi(S.lojas.length,'Lojas atendidas',S.clientes.length+' cliente(s)')}
+    ${kpi(rows.length,'Lojas atendidas',S.clientes.filter(c=>!c.parceiro).length+' cliente(s)')}
     ${kpi(tot('abertos'),'Atendimentos',tot('resolvidos')+' resolvidos no mês')}
     ${kpi(abertosAgora.length,'Chamados em aberto',foraSla.length+' fora do SLA')}
     ${kpi(sla===null?'—':sla+'%','SLA cumprido','meta por prioridade')}
@@ -592,14 +596,14 @@ function download(name,content,type){const a=document.createElement('a');a.href=
 let FLOJA='';
 VIEWS.fechamento=(lojaId)=>{
   if(lojaId)FLOJA=lojaId;
-  if(!S.lojas.length){$('#main').innerHTML='<h1>Fechamento mensal</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
-  if(!loja(FLOJA))FLOJA=S.lojas[0].id;
+  if(!lojasOp().length){$('#main').innerHTML='<h1>Fechamento mensal</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
+  if(!loja(FLOJA)||ehParc(loja(FLOJA)))FLOJA=lojasOp()[0].id;
   const l=loja(FLOJA);const m=metricas(FLOJA,COMP);
   const ant=S.fechamentos.filter(x=>x.lojaId===FLOJA&&x.comp<COMP).sort((a,b)=>b.comp.localeCompare(a.comp))[0];
   const f=m.f||{recursos:Object.fromEntries(RECURSOS.map(r=>[r,'OK'])),prevStatus:'Realizada',prevTexto:'',atencao:'',acao:'',extras:[],recomendacoes:''};
   $('#main').innerHTML=`
   <h1 class="page">Fechamento mensal</h1><p class="sub">O que não vem dos chamados: acompanhamento, preventiva, pontos de atenção e cobranças extras</p>
-  <div class="toolbar"><select id="fl" style="width:auto">${lojaOptions(FLOJA)}</select> Competência ${compSelect()}
+  <div class="toolbar"><select id="fl" style="width:auto">${lojaOptions(FLOJA,false,true)}</select> Competência ${compSelect()}
     <div class="spacer"></div><button class="btn" id="copiar" ${ant?`title="Preenche a tela com o fechamento de ${compLabel(ant.comp)}"`:'disabled title="Esta loja ainda não tem fechamento anterior" style="opacity:.5;cursor:not-allowed"'}>Copiar do mês anterior${ant?` (${compLabel(ant.comp)})`:''}</button><button class="btn" onclick="go('relatorios','${FLOJA}')">Ver relatório</button></div>
   <div class="grid g4" style="margin-bottom:16px">${kpi(m.abertos.length,'Atendimentos','vindos dos chamados')}${kpi(m.resolvidos.length,'Resolvidos')}${kpi(m.pend.length,'Pendências')}${kpi(m.visitasCob.length,'Visitas cobráveis',money(m.visitasCob.length*(+l.valorVisita||0)))}</div>
   <div class="grid g2">
@@ -653,14 +657,15 @@ const compIni=c=>c+'-01';
 const compFim=c=>{const d=monthEnd(c);d.setDate(0);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`};
 VIEWS.relatorios=(lojaId)=>{
   if(lojaId!==undefined)RLOJA=lojaId;
-  if(!S.lojas.length){$('#main').innerHTML='<h1>Relatórios</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
+  if(RLOJA&&ehParc(loja(RLOJA)))RLOJA='';
+  if(!lojasOp().length){$('#main').innerHTML='<h1>Relatórios</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
   const tipoSel=`<select id="rtipo" style="width:auto"><option value="mensal" ${RTIPO==='mensal'?'selected':''}>Resumo mensal</option><option value="chamados" ${RTIPO==='chamados'?'selected':''}>Relatório de chamados</option></select>`;
   if(RTIPO==='chamados'){
     if(!RDE||!RATE){RDE=compIni(COMP);RATE=compFim(COMP)}
-    const ids=(RLOJA?[RLOJA]:S.lojas.map(l=>l.id)).filter(id=>RLOJA||chamadosPeriodo(id,RDE,RATE).length);
+    const ids=(RLOJA?[RLOJA]:lojasOp().map(l=>l.id)).filter(id=>RLOJA||chamadosPeriodo(id,RDE,RATE).length);
     $('#main').innerHTML=`
     <h1 class="page">Relatório de chamados</h1><p class="sub">Lista dos chamados da loja no período, para enviar ao cliente. Pode ter mais de uma página. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
-    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Mês ${compSelect()}
+    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true,true)}</select> Mês ${compSelect()}
       <span>De</span><input type="date" id="rde" value="${RDE}" style="width:auto"><span>até</span><input type="date" id="rate" value="${RATE}" style="width:auto">
       <div class="spacer"></div><button class="btn primary" onclick="window.print()" ${ids.length?'':'disabled'}>Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
     <div class="report-wrap">${ids.length?ids.map(id=>`<div class="rch-doc">${relChamados(id,RDE,RATE)}</div>`).join(''):'<div class="empty" style="background:#fff">Nenhum chamado no período.</div>'}</div>`;
@@ -669,10 +674,10 @@ VIEWS.relatorios=(lojaId)=>{
     $('#rde').onchange=e=>{if(e.target.value){RDE=e.target.value;VIEWS.relatorios()}};
     $('#rate').onchange=e=>{if(e.target.value){RATE=e.target.value;VIEWS.relatorios()}};
   }else{
-    const ids=RLOJA?[RLOJA]:S.lojas.map(l=>l.id);
+    const ids=RLOJA?[RLOJA]:lojasOp().map(l=>l.id);
     $('#main').innerHTML=`
     <h1 class="page">Relatório mensal</h1><p class="sub">Resumo Mensal de TI — gerado a partir dos chamados e do fechamento. Use "Imprimir / PDF" e escolha "Salvar como PDF".</p>
-    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true)}</select> Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" id="r-print">Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
+    <div class="toolbar">${tipoSel}<select id="rl" style="width:auto">${lojaOptions(RLOJA,true,true)}</select> Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" id="r-print">Imprimir / PDF${ids.length>1?` (${ids.length} lojas)`:''}</button></div>
     ${statusEncerramento(COMP)}
     <div class="report-wrap">${ids.map(id=>`<div class="rpt-pg">${relatorio(id,COMP)}</div>`).join('')}</div>`;
     fitReports();
@@ -689,7 +694,7 @@ function statusEncerramento(c){
   if(c!==prevMonth(cur))return '<div id="enc-status"></div>';
   if(mesEncerrado(c))return `<div id="enc-status" class="enc ok no-print"><b>✓ Mês ${compLabel(c)} encerrado</b> (todas as lojas com fechamento). O app passa a abrir em ${compLabel(cur)}. <button class="btn" id="enc-ir">Ir para ${compLabel(cur)}</button></div>`;
   const falta=pendenciasMes(c).map(l=>h(lojaNome(l.id)));
-  return `<div id="enc-status" class="enc no-print"><b>Encerramento de ${compLabel(c)}:</b> ${S.lojas.length-falta.length} de ${S.lojas.length} lojas com fechamento salvo. O app continua abrindo em ${compLabel(c)} até todas estarem fechadas.<div class="enc-lista">Falta o fechamento de: ${falta.join(' • ')}</div></div>`;
+  return `<div id="enc-status" class="enc no-print"><b>Encerramento de ${compLabel(c)}:</b> ${lojasOp().length-falta.length} de ${lojasOp().length} lojas com fechamento salvo. O app continua abrindo em ${compLabel(c)} até todas estarem fechadas.<div class="enc-lista">Falta o fechamento de: ${falta.join(' • ')}</div></div>`;
 }
 function bindEnc(){const b=$('#enc-ir');if(b)b.onclick=()=>{COMP=`${today.getFullYear()}-${pad(today.getMonth()+1)}`;VIEWS.relatorios()}}
 function chamadosPeriodo(lojaId,de,ate){
@@ -816,9 +821,9 @@ VIEWS.clientes=()=>{
   $('#main').innerHTML=`<h1 class="page">Clientes e lojas</h1><p class="sub">Cada cliente pode ter várias unidades, cada uma com seu contrato</p>
   <div class="toolbar"><div class="spacer"></div><button class="btn primary" onclick="editCliente()">+ Novo cliente</button></div>
   ${S.clientes.length?S.clientes.map(c=>{const ls=S.lojas.filter(l=>l.clienteId===c.id);return `<div class="card" style="margin-bottom:14px">
-   <div style="display:flex;justify-content:space-between;align-items:center"><div><b style="font-size:16px">${h(c.nome)}</b><div class="muted" style="font-size:12px">${[c.documento,c.contato,c.telefone,c.email].filter(Boolean).map(h).join(' • ')||'—'}</div></div>
+   <div style="display:flex;justify-content:space-between;align-items:center"><div><b style="font-size:16px">${h(c.nome)}</b>${c.parceiro?' <span class="tag t-b">parceiro</span>':''}<div class="muted" style="font-size:12px">${[c.documento,c.contato,c.telefone,c.email].filter(Boolean).map(h).join(' • ')||'—'}</div></div>
    <div><button class="btn sm" onclick="editCliente('${c.id}')">Editar</button> <button class="btn sm primary" onclick="editLoja(null,'${c.id}')">+ Loja</button></div></div>
-   ${ls.length?`<table class="resp" style="margin-top:10px"><tr><th>Unidade</th><th>Contrato mensal</th><th>Visita adicional</th><th>Saúde (${compLabel(COMP)})</th><th></th></tr>${ls.map(l=>{const s=saude(l.id,COMP);return `<tr><td class="full"><b>${h(l.nome)}</b><div class="muted" style="font-size:12px">${[l.razaoSocial,l.cnpj&&'CNPJ '+fmtCNPJ(l.cnpj),l.endereco].filter(Boolean).map(h).join(' • ')}</div></td><td><span class="ml">Contrato: </span>${money(l.valorContrato)}</td><td><span class="ml">Visita: </span>${money(l.valorVisita)}</td><td><span class="tag ${s.nivel==='ok'?'t-ok':s.nivel==='warn'?'t-warn':'t-bad'}">${s.score} • ${s.label}</span></td><td class="right full" style="white-space:nowrap"><button class="btn sm" onclick="go('docs','${l.id}')">Documentação${(l.docs||[]).length?' ('+l.docs.length+')':''}</button> <button class="btn sm" onclick="editLoja('${l.id}')">Editar</button></td></tr>`}).join('')}</table>`:'<div class="empty">Nenhuma loja cadastrada.</div>'}
+   ${ls.length?`<table class="resp" style="margin-top:10px"><tr><th>Unidade</th><th>Contrato mensal</th><th>Visita adicional</th> ${c.parceiro?'<th></th>':`<th>Saúde (${compLabel(COMP)})</th>`}<th></th></tr>${ls.map(l=>{const s=saude(l.id,COMP);return `<tr><td class="full"><b>${h(l.nome)}</b><div class="muted" style="font-size:12px">${[l.razaoSocial,l.cnpj&&'CNPJ '+fmtCNPJ(l.cnpj),l.endereco].filter(Boolean).map(h).join(' • ')}</div></td><td><span class="ml">Contrato: </span>${money(l.valorContrato)}</td><td><span class="ml">Visita: </span>${money(l.valorVisita)}</td><td>${c.parceiro?'<span class="muted" style="font-size:12px">cliente do parceiro</span>':`<span class="tag ${s.nivel==='ok'?'t-ok':s.nivel==='warn'?'t-warn':'t-bad'}">${s.score} • ${s.label}</span>`}</td><td class="right full" style="white-space:nowrap"><button class="btn sm" onclick="go('docs','${l.id}')">Documentação${(l.docs||[]).length?' ('+l.docs.length+')':''}</button> <button class="btn sm" onclick="editLoja('${l.id}')">Editar</button></td></tr>`}).join('')}</table>`:'<div class="empty">Nenhuma loja cadastrada.</div>'}
   </div>`}).join(''):'<div class="card empty">Nenhum cliente cadastrado.</div>'}`;
 };
 function editCliente(id){
@@ -827,9 +832,10 @@ function editCliente(id){
    <div style="grid-column:1/-1"><label>Nome / Razão social</label><input id="k-nome" value="${h(c.nome)}"></div>
    <div><label>CNPJ / CPF</label><input id="k-doc" value="${h(c.documento)}"></div><div><label>Responsável</label><input id="k-cont" value="${h(c.contato)}"></div>
    <div><label>Telefone / WhatsApp</label><input id="k-tel" value="${h(c.telefone)}"></div><div><label>E-mail</label><input id="k-mail" value="${h(c.email)}"></div></div>
+   <label class="chk" style="margin-top:12px"><input type="checkbox" id="k-parc" ${c.parceiro?'checked':''}> Parceiro: atendo os clientes dele (as lojas ficam na Documentação, Chamados e Equipamentos, mas fora do Painel, Fechamento mensal e Relatórios)</label>
    ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="k-del">Excluir cliente</button></div>`:''}`,()=>{
     if(!val('k-nome')){alert('Informe o nome.');return false}
-    const n={nome:val('k-nome'),documento:val('k-doc'),contato:val('k-cont'),telefone:val('k-tel'),email:val('k-mail')};
+    const n={nome:val('k-nome'),documento:val('k-doc'),contato:val('k-cont'),telefone:val('k-tel'),email:val('k-mail'),parceiro:val('k-parc')};
     if(id)Object.assign(c,n);else S.clientes.push({id:uid(),...n});save();VIEWS.clientes();
   });
   if(id)$('#k-del').onclick=()=>{if(S.lojas.some(l=>l.clienteId===id))return alert('Exclua as lojas deste cliente primeiro.');if(confirm('Excluir cliente?')){S.clientes=S.clientes.filter(x=>x.id!==id);save();closeModal();VIEWS.clientes()}};
