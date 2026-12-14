@@ -1032,6 +1032,7 @@ function fjRender(){
 }
 function fjSrvTag(lojaId){
   const c=fjChave(lojaId);if(!c)return '<span class="muted">—</span>';
+  if(c.ultimoErro&&(!c.ultimoUso||c.ultimoErroEm>c.ultimoUso))return '<span class="tag t-bad">erro no servidor</span>';
   if(!c.ultimoUso)return '<span class="tag t-warn">aguardando 1º envio</span>';
   return fjHoras(c.ultimoUso)>26?`<span class="tag t-bad">parado desde ${fmtDH(c.ultimoUso)}</span>`:'<span class="tag t-ok">ativo</span>';
 }
@@ -1039,7 +1040,7 @@ function fjSrvCard(lojaId){
   const c=fjChave(lojaId);
   const info=c?`Chave criada em ${fmtDH(c.criadaEm)}${c.ultimoUso?` • último envio ${fmtDH(c.ultimoUso)}${c.host?' de '+h(c.host):''}`:' • ainda sem envio'}. A chave só envia farejadas desta loja: não lê chamados, documentação nem outros clientes.`
     :'Instale o farejador no servidor da loja (pelo AnyDesk) para farejar sozinho a cada 6 horas e avisar no Painel quando algo mudar. A chave é exclusiva desta loja e só serve para enviar farejadas.';
-  return `<div class="card" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Servidor da loja</b> ${fjSrvTag(lojaId)}<div style="flex:1"></div>${c?'<button class="btn sm" id="fj-srv-nova">Gerar nova chave</button> <button class="btn sm danger" id="fj-srv-rev">Revogar</button>':'<button class="btn sm primary" id="fj-srv-nova">Gerar chave do servidor</button>'}</div><div class="hint" style="margin-top:6px">${info}</div></div>`;
+  return `<div class="card" style="margin-top:14px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b>Servidor da loja</b> ${fjSrvTag(lojaId)}<div style="flex:1"></div>${c?'<button class="btn sm" id="fj-srv-nova">Gerar nova chave</button> <button class="btn sm danger" id="fj-srv-rev">Revogar</button>':'<button class="btn sm primary" id="fj-srv-nova">Gerar chave do servidor</button>'}</div><div class="hint" style="margin-top:6px">${info}</div>${c&&c.ultimoErro?`<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fdecea;color:#922;font-size:13px"><b>Último erro</b> (${fmtDH(c.ultimoErroEm)}${c.host?' em '+h(c.host):''}): ${h(c.ultimoErro)}</div>`:''}</div>`;
 }
 function fjBindSrv(){
   const nova=$('#fj-srv-nova'),rev=$('#fj-srv-rev');
