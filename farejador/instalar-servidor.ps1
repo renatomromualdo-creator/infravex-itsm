@@ -76,11 +76,34 @@ $cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries
 $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $tarefa -Action $acao -Trigger $gat -Settings $cfg -Principal $prin -Description 'Diagnostico de rede da loja (Infravex). Envia o resultado ao app a cada 6 horas.' -Force | Out-Null
 
+$log = Join-Path $dir 'farejador.log'
+$antes = if (Test-Path $log) { @(Get-Content $log -Encoding UTF8).Count } else { 0 }
 Start-ScheduledTask -TaskName $tarefa
 Write-Host ''
-Write-Host '  Farejador instalado no modo servidor.' -ForegroundColor Green
+Write-Host '  Farejador instalado. Rodando a primeira farejada agora (ate 3 minutos), aguarde...' -ForegroundColor Cyan
+$t0 = Get-Date
+Start-Sleep -Seconds 5
+while (((Get-ScheduledTask -TaskName $tarefa).State -eq 'Running') -and ((Get-Date) - $t0).TotalSeconds -lt 240) { Start-Sleep -Seconds 3; Write-Host '.' -NoNewline }
+Write-Host ''
+$novas = @(if (Test-Path $log) { Get-Content $log -Encoding UTF8 | Select-Object -Skip $antes })
+$fim = @($novas | Where-Object { $_ -match '  (ok|ERRO)' }) | Select-Object -Last 1
+$cod = (Get-ScheduledTaskInfo -TaskName $tarefa).LastTaskResult
+if ((Get-ScheduledTask -TaskName $tarefa).State -eq 'Running') {
+  Write-Host '  A farejada ainda esta rodando (rede grande). Confira no app em alguns minutos.' -ForegroundColor Yellow
+} elseif ($fim -match '  ok: ') {
+  Write-Host "  PRONTO: $($fim.Substring(21))" -ForegroundColor Green
+  Write-Host '  A farejada ja esta no app (Farejador de rede).' -ForegroundColor Green
+} elseif ($fim) {
+  Write-Host '  A primeira farejada FALHOU:' -ForegroundColor Red
+  Write-Host "  $($fim.Substring(21))" -ForegroundColor Red
+  Write-Host '  Mande um print desta tela para o suporte da Infravex.' -ForegroundColor Yellow
+} else {
+  Write-Host "  A tarefa nao chegou a rodar o farejador (codigo $cod)." -ForegroundColor Red
+  if (-not $novas.Count) { Write-Host '  Possivel bloqueio de scripts por politica do Windows/antivirus neste computador.' -ForegroundColor Yellow }
+  Write-Host '  Mande um print desta tela para o suporte da Infravex.' -ForegroundColor Yellow
+}
+Write-Host ''
 Write-Host '  - Roda sozinho as 03h, 09h, 15h e 21h (o teste de download so de madrugada).'
-Write-Host '  - A primeira farejada ja comecou: em 1 a 2 minutos aparece no app.'
-Write-Host "  - Registro: $dir\farejador.log"
+Write-Host "  - Registro: $log"
 Write-Host '  - Para atualizar, trocar a chave ou remover: rode o mesmo comando de novo.'
 Write-Host ''

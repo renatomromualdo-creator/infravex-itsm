@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.2'
+$VERSAO = '1.3'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
@@ -368,6 +368,8 @@ try {
     Write-Host '  ║   INFRAVEX · Farejador de rede  v1   ║' -ForegroundColor DarkCyan
     Write-Host '  ╚══════════════════════════════════════╝' -ForegroundColor DarkCyan
   }
+  # no servidor, a chave vem primeiro: assim qualquer erro da farejada ainda pode ser avisado ao app
+  if ($Servidor -and -not $Teste) { $script:Chave = Get-Chave; Write-Log "inicio v$VERSAO (usuario $env:USERNAME)" }
   $rede = Get-RedeAtual
   if (-not $rede) { throw 'Sem conexão de rede com gateway.' }
   Write-Titulo "Rede: $($rede.ip)/$($rede.prefixo) • gateway $($rede.gateway) • $($rede.tipo)"
@@ -376,7 +378,6 @@ try {
 
   $lojaId = 'teste'; $lojaNome = 'Teste'; $ativos = @()
   if ($Servidor -and -not $Teste) {
-    $script:Chave = Get-Chave
     $ctx = Invoke-Api 'servidorContexto'
     $lojaId = $ctx.loja.id; $lojaNome = $ctx.loja.nome; $ativos = @($ctx.ativos)
   }
@@ -481,7 +482,12 @@ try {
     if (-not $Auto) { Write-Host ''; Write-Host '  ✓ Farejada salva no app (menu Farejador).' -ForegroundColor Green }
   } else { Write-Host ''; Write-Host "  Modo teste: resultado salvo em $arq" -ForegroundColor Green }
 } catch {
-  Write-Log "ERRO: $($_.Exception.Message)"
+  $msgErro = $_.Exception.Message
+  $linha = $_.InvocationInfo.ScriptLineNumber
+  Write-Log "ERRO (linha $linha): $msgErro"
+  if ($Servidor -and -not $Teste -and $script:Chave -and $msgErro -notlike 'Chave do servidor recusada*') {
+    try { [void](Invoke-Api 'registrarErro' @("$msgErro (linha $linha, v$VERSAO)", $env:COMPUTERNAME)) } catch { Write-Log "ERRO ao avisar o app: $($_.Exception.Message)" }
+  }
   if ($Auto) { exit 1 }
   Write-Host ''; Write-Host "  Erro: $($_.Exception.Message)" -ForegroundColor Red
 }
