@@ -1000,10 +1000,11 @@ function nomeArqRel(l,comp,tipo){
   const cl=cliente(l.clienteId);
   return `${tipo==='chamados'?'Relatorio-de-Chamados':'Resumo-Mensal-TI'}_${s(cl&&cl.nome)}_${s(l.nome)}_${comp}.pdf`;
 }
-function assinaturaEmail(){const e=empresa(),cf=emailCfg();return [cf.nome||e.razao,fmtFone(e.telefone),cf.de||e.email].filter(Boolean)}
+function assinaturaEmail(){return ['Atenciosamente,','','INFRAVEX','Equipe Infravex','contato@infravex.com.br | suporte@infravex.com.br','+55 11 98521-4449 | São Paulo - SP','','Esta mensagem pode conter informações confidenciais. Se você a recebeu por engano, avise o remetente e apague-a.']}
+const ASSINATURA_HTML='<table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;color:#1f2937;"><tr><td style="padding:0 0 8px 0;font-size:13px;color:#4b5563;">Atenciosamente,</td></tr><tr><td style="padding:0;"><table cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td style="width:4px;background:#0f6cbd;padding:0;" width="4">&nbsp;</td><td style="padding:2px 0 2px 12px;"><div style="font-size:20px;line-height:24px;font-weight:bold;letter-spacing:2px;color:#0b2545;margin:0;">INFRAVEX</div><div style="font-size:12px;line-height:18px;color:#6b7280;margin:0 0 6px 0;">Equipe Infravex</div><div style="font-size:12px;line-height:18px;margin:0;"><a href="mailto:contato@infravex.com.br" style="color:#0f6cbd;text-decoration:none;">contato@infravex.com.br</a><span style="color:#9ca3af;">&nbsp;|&nbsp;</span><a href="mailto:suporte@infravex.com.br" style="color:#0f6cbd;text-decoration:none;">suporte@infravex.com.br</a></div><div style="font-size:12px;line-height:18px;color:#1f2937;margin:0;"><a href="tel:+5511985214449" style="color:#1f2937;text-decoration:none;">+55 11 98521-4449</a><span style="color:#9ca3af;">&nbsp;|&nbsp;</span>São Paulo - SP</div></td></tr></table></td></tr><tr><td style="padding:10px 0 0 0;font-size:10px;line-height:14px;color:#9ca3af;max-width:480px;">Esta mensagem pode conter informações confidenciais. Se você a recebeu por engano, avise o remetente e apague-a.</td></tr></table>';
+const semDespedida=t=>String(t||'').replace(/\s*(atenciosamente|att\.?|abraços?)[,.]?\s*$/i,'');
 function corpoEmailHtml(txt){
-  const a=assinaturaEmail();
-  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">${h(txt).replace(/\n/g,'<br>')}<br><br><div style="border-top:3px solid #027CFF;padding-top:8px;font-size:13px;color:#334155"><b style="color:#060B24">${h(a[0]||'')}</b><br>${a.slice(1).map(h).join(' • ')}</div></div>`;
+  return `<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#0f172a;line-height:1.5">${h(semDespedida(txt)).replace(/\n/g,'<br>')}<br><br>${ASSINATURA_HTML}</div>`;
 }
 function baixarPdf(b64,nome){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],{type:'application/pdf'}));a.download=nome;document.body.appendChild(a);a.click();a.remove()}
 function barEnvio(id,comp){
@@ -1051,7 +1052,7 @@ function enviarRelDialog(lojaId,comp){
       const anexos=[];for(const t of tipos)anexos.push({nome:nomeArqRel(l,comp,t),b64:await gerar(t)});
       st('Enviando...');
       const msg=val('em-msg');
-      const r=await gs('enviarRelatorio',{de:cf.de,nome:cf.nome,copia:cf.copia,para,cc:val('em-cc'),assunto:val('em-ass'),texto:msg+'\n\n'+assinaturaEmail().join('\n'),html:corpoEmailHtml(msg),anexos});
+      const r=await gs('enviarRelatorio',{de:cf.de,nome:cf.nome,copia:cf.copia,para,cc:val('em-cc'),assunto:val('em-ass'),texto:semDespedida(msg)+'\n\n'+assinaturaEmail().join('\n'),html:corpoEmailHtml(msg),anexos});
       if($('#em-lembrar').checked&&para!==(l.emailRel||''))l.emailRel=para;
       (S.envios=S.envios||[]).push({id:uid(),lojaId,comp,tipos,em:r.em,para:r.para});
       save();closeModal();toast('Relatório enviado para '+r.para,3500);
@@ -2005,7 +2006,7 @@ VIEWS.config=()=>{
         st('Salvando...');return gs('salvarEmailCfg',{chave:val('em-key').trim(),de:d,nome:n})};
       const erro=e=>st('Erro: '+(e.message||e),'#c0392b');
       $('#em-salvar').onclick=()=>salvarEm().then(i=>{desenhaEm(i);toast('E-mail dos relatórios salvo')}).catch(erro);
-      $('#em-teste').onclick=()=>salvarEm().then(i=>{desenhaEm(i);st('Enviando teste...');return gs('testarEmail')}).then(r=>st('Teste enviado ✓ confira a caixa de '+r.para+' (veja também o spam)','#1e8449')).catch(erro);
+      $('#em-teste').onclick=()=>salvarEm().then(i=>{desenhaEm(i);st('Enviando teste...');const tx='Se você recebeu este e-mail, o envio de relatórios pelo app está funcionando.\nRemetente: '+emailCfg().de;return gs('testarEmail',{html:corpoEmailHtml(tx),texto:tx+'\n\n'+assinaturaEmail().join('\n')})}).then(r=>st('Teste enviado ✓ confira a caixa de '+r.para+' (veja também o spam)','#1e8449')).catch(erro);
       $('#em-atu').onclick=carregaEm;
     };
     carregaEm();
