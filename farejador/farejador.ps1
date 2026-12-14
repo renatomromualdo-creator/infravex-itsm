@@ -9,19 +9,20 @@
         farejador.ps1 -Servidor  (modo servidor: roda pelo Agendador de Tarefas como SYSTEM,
                                   usa a chave própria da loja, sem janela nem perguntas)
 #>
-param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto, [switch]$Servidor)
+param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto, [switch]$Servidor, [switch]$Vigia)
+if ($Vigia) { $Servidor = [switch]$true }
 if ($Servidor) { $Auto = [switch]$true }
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.3'
+$VERSAO = '1.4'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
 $CFGSRV = Join-Path $DIR 'servidor.json'
-$LOG = Join-Path $DIR 'farejador.log'
+$LOG = Join-Path $DIR $(if ($Vigia) { 'vigia.log' } else { 'farejador.log' })
 $CFG = Join-Path $DIR 'config.json'
 $HIST = Join-Path $DIR 'historico'
 New-Item -ItemType Directory -Force $DIR, $HIST | Out-Null
@@ -358,7 +359,92 @@ function Invoke-Analise($r, $ctxAtivos) {
   if ($cel) { Add-Achado 'info' "$cel aparelho(s) pessoais (celulares) na rede" 'MAC aleatório, típico de celular.' $(if ($w -and $w.ssid) { 'Se forem de clientes/funcionários, separe numa rede de visitantes.' } else { '' }) }
 }
 
-# ================= execução =================
+# ================= vigia de link (modo servidor, roda sempre) =================
+# Testa a internet a cada minuto, anota as quedas e manda um sinal de vida ao app a cada 5 min.
+if ($Vigia) {
+  $mtx = New-Object Threading.Mutex($false, 'Global\InfravexFarejadorVigia')
+  try { if (-not $mtx.WaitOne(0)) { exit 0 } } catch [Threading.AbandonedMutexException] {}
+  $ARQV = Join-Path $DIR 'vigia-estado.json'
+  function Save-Vigia { try { [IO.File]::WriteAllText($ARQV, ($script:V | ConvertTo-Json -Depth 6 -Compress), (New-Object Text.UTF8Encoding $false)) } catch {} }
+  function Test-Alvo($ip) { try { return ((New-Object Net.NetworkInformation.Ping).Send($ip, 1500).Status -eq 'Success') } catch { return $false } }
+  function Test-Internet {
+    foreach ($ip in '8.8.8.8', '1.1.1.1', '208.67.222.222') { if (Test-Alvo $ip) { return $true } }
+    try {
+      $c = New-Object Net.Sockets.TcpClient; $ar = $c.BeginConnect('1.1.1.1', 443, $null, $null)
+      $ok = $ar.AsyncWaitHandle.WaitOne(2500) -and $c.Connected; $c.Close(); return $ok
+    } catch { return $false }
+  }
+  function Get-Gateway {
+    try { return (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).NextHop } catch { return '' }
+  }
+  function Get-IpPublico {
+    try {
+      $t = (Invoke-WebRequest 'https://1.1.1.1/cdn-cgi/trace' -UseBasicParsing -TimeoutSec 10).Content
+      if ($t -match '(?m)^ip=(.+)$') { return $Matches[1].Trim() }
+    } catch {}
+    return ''
+  }
+  try { $script:Chave = Get-Chave } catch { Write-Log "ERRO: $($_.Exception.Message)"; exit 1 }
+  $script:V = $null
+  if (Test-Path $ARQV) { try { $script:V = Get-Content $ARQV -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
+  if (-not $script:V) { $script:V = [pscustomobject]@{ dia = ''; mon = 0; down = 0; quedas = 0; dias = @(); pend = @(); queda = $null } }
+  $script:V.dias = @($script:V.dias | Where-Object { $_ }); $script:V.pend = @($script:V.pend | Where-Object { $_ })
+  # se a máquina desligou no meio de uma queda, a queda termina no último minuto anotado
+  if ($script:V.queda) {
+    $q = $script:V.queda
+    $q | Add-Member -NotePropertyName fim -NotePropertyValue $q.ult -Force
+    if ($q.min -ge 1) { $script:V.pend += $q; $script:V.quedas++ }
+    $script:V.queda = $null
+  }
+  Write-Log "vigia iniciado v$VERSAO"
+  $gw = Get-Gateway; $gwEm = Get-Date
+  $ultEnvio = [datetime]::MinValue; $ip = ''; $ipEm = [datetime]::MinValue; $falhasEnvio = 0
+  while ($true) {
+    $agora = Get-Date
+    $dia = $agora.ToString('yyyy-MM-dd')
+    if ($script:V.dia -ne $dia) {
+      if ($script:V.dia) { $script:V.dias = @($script:V.dias) + [pscustomobject]@{ dia = $script:V.dia; mon = $script:V.mon; down = $script:V.down; quedas = $script:V.quedas } }
+      $script:V.dia = $dia; $script:V.mon = 0; $script:V.down = 0; $script:V.quedas = 0
+    }
+    if (($agora - $gwEm).TotalMinutes -ge 10 -or -not $gw) { $gw = Get-Gateway; $gwEm = $agora }
+    $net = Test-Internet
+    $gwOk = if ($gw) { Test-Alvo $gw } else { $false }
+    $script:V.mon++
+    $forcar = $false
+    if (-not $net) {
+      $script:V.down++
+      if (-not $script:V.queda) { $script:V.queda = [pscustomobject]@{ ini = $agora.ToString('yyyy-MM-ddTHH:mm:sszzz'); ult = $agora.ToString('yyyy-MM-ddTHH:mm:sszzz'); min = 0; gwFalhou = $false } }
+      $script:V.queda.min++; $script:V.queda.ult = $agora.ToString('yyyy-MM-ddTHH:mm:sszzz')
+      if (-not $gwOk) { $script:V.queda.gwFalhou = $true }
+    } elseif ($script:V.queda) {
+      $q = $script:V.queda
+      $q | Add-Member -NotePropertyName fim -NotePropertyValue $agora.ToString('yyyy-MM-ddTHH:mm:sszzz') -Force
+      $script:V.pend = @($script:V.pend) + $q; $script:V.quedas++; $script:V.queda = $null
+      Write-Log "queda: $($q.ini) -> $($q.fim) ($($q.min) min, roteador $(if ($q.gwFalhou) { 'falhou' } else { 'ok' }))"
+      $forcar = $true
+    }
+    Save-Vigia
+    if ($net -and ($forcar -or ($agora - $ultEnvio).TotalMinutes -ge 5)) {
+      if (($agora - $ipEm).TotalMinutes -ge 15 -or $forcar) { $n = Get-IpPublico; if ($n) { $ip = $n }; $ipEm = $agora }
+      $p = [ordered]@{ v = $VERSAO; host = $env:COMPUTERNAME; ip = $ip; gw = $gw; dia = $script:V.dia; mon = $script:V.mon; down = $script:V.down; quedas = $script:V.quedas
+        dias = @($script:V.dias); pend = @($script:V.pend) }
+      try {
+        [void](Invoke-Api 'vigia' @(($p | ConvertTo-Json -Depth 6 -Compress)))
+        $script:V.dias = @(); $script:V.pend = @(); Save-Vigia
+        $ultEnvio = $agora; $falhasEnvio = 0
+      } catch {
+        $falhasEnvio++
+        if ($falhasEnvio -le 3 -or $falhasEnvio % 60 -eq 0) { Write-Log "ERRO envio: $($_.Exception.Message)" }
+        if ($_.Exception.Message -like 'Chave do servidor recusada*') { $ultEnvio = $agora.AddMinutes(55) }
+      }
+    }
+    $resto = 60 - ((Get-Date) - $agora).TotalSeconds
+    if ($resto -gt 1) { Start-Sleep -Seconds ([int]$resto) }
+  }
+  exit 0
+}
+
+
 try {
   if (-not $Auto) {
     try { $Host.UI.RawUI.WindowTitle = 'Farejador Infravex' } catch {}

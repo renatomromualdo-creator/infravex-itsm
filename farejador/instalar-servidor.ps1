@@ -9,6 +9,7 @@ $base = 'https://renatomromualdo-creator.github.io/infravex-itsm/farejador'
 $api = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $dir = Join-Path $env:ProgramData 'Infravex\Farejador'
 $tarefa = 'Infravex Farejador'
+$tarefaV = 'Infravex Vigia'
 
 function Sair($msg, $cor = 'Red') { Write-Host ''; Write-Host "  $msg" -ForegroundColor $cor; Write-Host ''; return }
 
@@ -30,6 +31,8 @@ if ($existe) {
   Write-Host '   0) Sair'
   $op = Read-Host '  Opcao'
   if ($op -eq '2') {
+    Stop-ScheduledTask -TaskName $tarefaV -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $tarefaV -Confirm:$false -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $tarefa -Confirm:$false -ErrorAction SilentlyContinue
     if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
     Sair 'Farejador removido. Revogue tambem a chave no app (Farejador > loja > Servidor da loja).' 'Green'; return
@@ -41,6 +44,7 @@ if ($existe) {
 New-Item -ItemType Directory -Force $dir | Out-Null
 & icacls.exe $dir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' | Out-Null
 
+if (Get-ScheduledTask -TaskName $tarefaV -ErrorAction SilentlyContinue) { Stop-ScheduledTask -TaskName $tarefaV -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
 Write-Host '  Baixando o farejador...'
 $ps1 = Join-Path $dir 'farejador.ps1'
 Invoke-WebRequest "$base/farejador.ps1" -OutFile $ps1 -UseBasicParsing
@@ -76,6 +80,15 @@ $cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries
 $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $tarefa -Action $acao -Trigger $gat -Settings $cfg -Principal $prin -Description 'Diagnostico de rede da loja (Infravex). Envia o resultado ao app a cada 6 horas.' -Force | Out-Null
 
+# vigia de link: liga com o Windows e fica testando a internet a cada minuto (reinicia sozinho se parar)
+$acaoV = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ps1`" -Vigia"
+$gatV1 = New-ScheduledTaskTrigger -AtStartup
+$gatV2 = New-ScheduledTaskTrigger -Daily -At '00:00'
+$repV = New-ScheduledTaskTrigger -Once -At '00:00' -RepetitionInterval (New-TimeSpan -Minutes 15) -RepetitionDuration (New-TimeSpan -Days 1)
+$gatV2.Repetition = $repV.Repetition
+$cfgV = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -DontStopOnIdleEnd -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName $tarefaV -Action $acaoV -Trigger @($gatV1, $gatV2) -Settings $cfgV -Principal $prin -Description 'Vigia de link da loja (Infravex): testa a internet a cada minuto e avisa quedas.' -Force | Out-Null
+
 $log = Join-Path $dir 'farejador.log'
 $antes = if (Test-Path $log) { @(Get-Content $log -Encoding UTF8).Count } else { 0 }
 Start-ScheduledTask -TaskName $tarefa
@@ -102,6 +115,9 @@ if ((Get-ScheduledTask -TaskName $tarefa).State -eq 'Running') {
   if (-not $novas.Count) { Write-Host '  Possivel bloqueio de scripts por politica do Windows/antivirus neste computador.' -ForegroundColor Yellow }
   Write-Host '  Mande um print desta tela para o suporte da Infravex.' -ForegroundColor Yellow
 }
+Start-ScheduledTask -TaskName $tarefaV
+Write-Host '  Vigia de link ligado: testa a internet a cada minuto e avisa no Telegram se cair.' -ForegroundColor Green
+Write-Host '  (No app: Farejador > loja > Vigia de link, para escolher quando avisar.)'
 Write-Host ''
 Write-Host '  - Roda sozinho as 03h, 09h, 15h e 21h (o teste de download so de madrugada).'
 Write-Host "  - Registro: $log"
