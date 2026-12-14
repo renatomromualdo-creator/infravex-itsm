@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.1'
+$VERSAO = '1.2'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
@@ -351,7 +351,7 @@ function Invoke-Analise($r, $ctxAtivos) {
       Add-Achado 'medio' "Equipamento não encontrado: $($at.nome)" "IP/MAC cadastrado: $((@($at.ips) + @($at.macs)) -join ', ')" 'Verifique se está ligado e na rede, ou se mudou de IP.'
     }
   }
-  if (-not $comIp.Count) { Add-Achado 'info' 'Nenhum equipamento da loja tem IP/MAC cadastrado' '' 'Cadastre os aparelhos encontrados (botão "Cadastrar" no app) para o farejador avisar quando algum sumir ou mudar de IP.' }
+  if (-not $comIp.Count -and -not $script:Avaliacao) { Add-Achado 'info' 'Nenhum equipamento da loja tem IP/MAC cadastrado' '' 'Cadastre os aparelhos encontrados (botão "Cadastrar" no app) para o farejador avisar quando algum sumir ou mudar de IP.' }
   $desc = @($aps | Where-Object { -not $_.ativoId -and -not $_.aleatorio -and $_.ip -ne $r.rede.gateway })
   if ($comIp.Count -and $desc.Count) { Add-Achado 'info' "$($desc.Count) aparelho(s) sem cadastro" (& $lst $desc) 'Cadastre os que forem da loja; investigue os que não reconhecer.' }
   $cel = @($aps | Where-Object { $_.aleatorio }).Count
@@ -384,23 +384,42 @@ try {
     $script:Chave = Get-Chave
     Write-Passo 'Consultando o app...'
     $ctx = Invoke-Api 'farejoContexto'
+    $avs = @($ctx.avaliacoes)
     $vinc = @($ctx.redes) | Where-Object { $_.gwMac -eq $rede.gwMac } | Select-Object -First 1
-    if ($vinc -and $vinc.lojaId) { $lojaId = $vinc.lojaId }
+    $conhecida = $vinc -and $vinc.lojaId -and ((@($ctx.lojas) + $avs) | Where-Object { $_.id -eq $vinc.lojaId })
+    # no modo automático, só fareja lojas fixas (avaliação de possível cliente é sempre manual)
+    if ($conhecida -and -not ($Auto -and $vinc.lojaId -like 'av_*')) { $lojaId = $vinc.lojaId }
     else {
       if ($Auto) { exit 0 }
-      if ($vinc) { Write-Host '  Esta rede foi marcada como "não é de cliente".' -ForegroundColor Yellow }
+      if ($vinc -and -not $vinc.lojaId) { Write-Host '  Esta rede foi marcada como "não é de cliente".' -ForegroundColor Yellow }
       else { Write-Host '  Rede ainda não vinculada a uma loja.' -ForegroundColor Yellow }
       $lojas = @($ctx.lojas | Sort-Object nome)
+      $avs = @($avs | Sort-Object nome)
+      $ops = @($lojas) + @($avs)
+      if ($lojas.Count) { Write-Host '  Clientes fixos:' -ForegroundColor Gray }
       for ($i = 0; $i -lt $lojas.Count; $i++) { Write-Host ("   {0,2}) {1}" -f ($i + 1), $lojas[$i].nome) }
+      if ($avs.Count) { Write-Host '  Avaliações de possíveis clientes:' -ForegroundColor Gray }
+      for ($i = 0; $i -lt $avs.Count; $i++) { Write-Host ("   {0,2}) {1}  (avaliação)" -f ($lojas.Count + $i + 1), $avs[$i].nome) }
+      Write-Host ''
+      Write-Host '    N) NOVA AVALIAÇÃO: possível cliente (ainda não é cliente fixo)' -ForegroundColor Cyan
       Write-Host '    0) Não é rede de cliente (não farejar)'
-      $op = Read-Host '  Qual loja é esta rede? Número'
-      if ($op -notmatch '^\d+$' -or [int]$op -gt $lojas.Count) { throw 'Opção inválida.' }
-      $lojaId = if ([int]$op -eq 0) { '' } else { $lojas[[int]$op - 1].id }
+      $op = (Read-Host '  Qual é esta rede? Número ou N').Trim()
+      if ($op -match '^[nN]$') {
+        $nm = (Read-Host '  Nome do possível cliente (ex.: Padaria Bom Pão — Mooca)').Trim()
+        if (-not $nm) { throw 'Nome não informado.' }
+        $ct = (Read-Host '  Contato (nome / telefone, opcional)').Trim()
+        $av = Invoke-Api 'novaAvaliacao' @($nm, $ct)
+        $lojaId = $av.id; $avs += $av
+      }
+      elseif ($op -match '^\d+$' -and [int]$op -le $ops.Count) { $lojaId = if ([int]$op -eq 0) { '' } else { $ops[[int]$op - 1].id } }
+      else { throw 'Opção inválida.' }
       [void](Invoke-Api 'vincularRede' @($lojaId, $rede.gwMac, $(if ($wifi) { $wifi.ssid } else { '' }), $rede.gateway))
       if (-not $lojaId) { Write-Host '  Ok, esta rede será ignorada.' -ForegroundColor Gray; if (-not $Auto) { Read-Host '  Enter para fechar' | Out-Null }; exit 0 }
-      Write-Host '  Rede vinculada. Nas próximas vezes a loja é reconhecida sozinha.' -ForegroundColor Green
+      Write-Host '  Rede vinculada. Nas próximas vezes ela é reconhecida sozinha.' -ForegroundColor Green
     }
-    $lojaNome = (@($ctx.lojas) | Where-Object { $_.id -eq $lojaId } | Select-Object -First 1).nome
+    $script:Avaliacao = $lojaId -like 'av_*'
+    if ($script:Avaliacao) { $lojaNome = 'Avaliação: ' + (@($avs) | Where-Object { $_.id -eq $lojaId } | Select-Object -First 1).nome }
+    else { $lojaNome = (@($ctx.lojas) | Where-Object { $_.id -eq $lojaId } | Select-Object -First 1).nome }
     $ativos = @($ctx.ativos | Where-Object { $_.lojaId -eq $lojaId })
   }
   Write-Titulo "Farejando: $lojaNome"
