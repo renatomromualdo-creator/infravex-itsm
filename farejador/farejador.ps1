@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.4'
+$VERSAO = '1.5'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
@@ -377,6 +377,25 @@ if ($Vigia) {
   function Get-Gateway {
     try { return (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).NextHop } catch { return '' }
   }
+  # testa os equipamentos cadastrados da loja (ping em paralelo; quem falhar tem uma 2a chance)
+  function Test-Equipamentos($lista) {
+    $ts = foreach ($a in $lista) {
+      $t = $null; try { $t = (New-Object Net.NetworkInformation.Ping).SendPingAsync([string]$a.alvo, 1200) } catch {}
+      [pscustomobject]@{ a = $a; t = $t }
+    }
+    $tasks = [Threading.Tasks.Task[]]@($ts | Where-Object { $_.t } | ForEach-Object { $_.t })
+    if ($tasks.Count) { try { [void][Threading.Tasks.Task]::WaitAll($tasks, 8000) } catch {} }
+    foreach ($x in $ts) {
+      $r = 'off'; $ms = $null; $ipv = ''
+      if (-not $x.t -or $x.t.IsFaulted) { $r = if ([string]$x.a.alvo -match '^\d{1,3}(\.\d{1,3}){3}$') { 'off' } else { 'nome' } }
+      elseif ($x.t.IsCompleted -and $x.t.Result.Status -eq 'Success') { $r = 'ok'; $ms = [int]$x.t.Result.RoundtripTime; $ipv = [string]$x.t.Result.Address }
+      if ($r -eq 'off') {
+        try { $y = (New-Object Net.NetworkInformation.Ping).Send([string]$x.a.alvo, 1500); if ($y.Status -eq 'Success') { $r = 'ok'; $ms = [int]$y.RoundtripTime; $ipv = [string]$y.Address } } catch {}
+      }
+      if ($ipv -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { $ipv = '' }
+      [ordered]@{ id = [string]$x.a.id; r = $r; ms = $ms; ip = $ipv }
+    }
+  }
   function Get-IpPublico {
     try {
       $t = (Invoke-WebRequest 'https://1.1.1.1/cdn-cgi/trace' -UseBasicParsing -TimeoutSec 10).Content
@@ -399,6 +418,7 @@ if ($Vigia) {
   Write-Log "vigia iniciado v$VERSAO"
   $gw = Get-Gateway; $gwEm = Get-Date
   $ultEnvio = [datetime]::MinValue; $ip = ''; $ipEm = [datetime]::MinValue; $falhasEnvio = 0
+  $alvos = @(); $alvosEm = [datetime]::MinValue
   while ($true) {
     $agora = Get-Date
     $dia = $agora.ToString('yyyy-MM-dd')
@@ -428,10 +448,18 @@ if ($Vigia) {
       if (($agora - $ipEm).TotalMinutes -ge 15 -or $forcar) { $n = Get-IpPublico; if ($n) { $ip = $n }; $ipEm = $agora }
       $p = [ordered]@{ v = $VERSAO; host = $env:COMPUTERNAME; ip = $ip; gw = $gw; dia = $script:V.dia; mon = $script:V.mon; down = $script:V.down; quedas = $script:V.quedas
         dias = @($script:V.dias); pend = @($script:V.pend) }
+      $querAlvos = (($agora - $alvosEm).TotalMinutes -ge 30)
+      $p.querAlvos = $querAlvos
+      if ($alvos.Count) { $p.eq = @(Test-Equipamentos $alvos) }
       try {
-        [void](Invoke-Api 'vigia' @(($p | ConvertTo-Json -Depth 6 -Compress)))
+        $resp = Invoke-Api 'vigia' @(($p | ConvertTo-Json -Depth 6 -Compress))
         $script:V.dias = @(); $script:V.pend = @(); Save-Vigia
         $ultEnvio = $agora; $falhasEnvio = 0
+        if ($querAlvos -and $resp -and $resp.PSObject.Properties['alvos']) {
+          $novo = -not $alvos.Count
+          $alvos = @($resp.alvos | Where-Object { $_ -and $_.alvo }); $alvosEm = $agora
+          if ($novo -and $alvos.Count) { $ultEnvio = $agora.AddMinutes(-4) }
+        }
       } catch {
         $falhasEnvio++
         if ($falhasEnvio -le 3 -or $falhasEnvio % 60 -eq 0) { Write-Log "ERRO envio: $($_.Exception.Message)" }
