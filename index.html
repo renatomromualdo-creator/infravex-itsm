@@ -67,6 +67,77 @@ tr:last-child td{border-bottom:0}
 .rec-row{display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;margin-bottom:6px}
 .hint{font-size:12px;color:var(--muted);margin-top:4px}
 
+/* ===== VISUAL 2 (dez/2026) ===== */
+:root{--bg:#f4f6fb;--line:#e6eaf2;--muted:#667085;--ink:#0b1328;--sh:0 1px 2px rgba(16,24,40,.04),0 2px 8px rgba(16,24,40,.05)}
+html{scrollbar-width:thin;scrollbar-color:#c3ccdb transparent}
+*{scrollbar-width:thin;scrollbar-color:#c3ccdb transparent}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#c3ccdb;border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:#98a4b8}
+body{background:var(--bg);-webkit-font-smoothing:antialiased}
+aside{width:232px;background:linear-gradient(180deg,#081236 0%,#050a20 100%);padding:16px 12px 14px;display:flex;flex-direction:column;gap:1px;scrollbar-color:#1e2a55 transparent;border-right:1px solid #0e1840}
+aside::-webkit-scrollbar-thumb{background:#1e2a55}
+aside .logo{border-bottom:1px solid rgba(255,255,255,.07);padding:4px 8px 14px;margin-bottom:6px}
+aside .logo img.wm{width:136px}
+.nav-sec{font-size:10.5px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:#5b6a93;padding:12px 12px 5px}
+aside a{display:flex;align-items:center;gap:11px;padding:8px 12px;border-radius:9px;color:#b4bfd6;font-size:13.5px;font-weight:500;margin:0;transition:background .15s,color .15s}
+aside a svg{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;opacity:.85}
+aside a:hover{background:rgba(255,255,255,.06);color:#fff}
+aside a.active{background:var(--grad);color:#fff;box-shadow:0 6px 16px -4px rgba(2,124,255,.55)}
+aside a.active svg{opacity:1}
+aside .side-ft{margin-top:auto;padding:14px 12px 2px;font-size:11px;color:#4d5b82;border-top:1px solid rgba(255,255,255,.06)}
+main{padding:26px 32px 40px;max-width:1500px}
+h1.page{font-size:24px;font-weight:700;letter-spacing:-.3px;margin:0 0 2px}
+.sub{color:var(--muted);font-size:13.5px}
+.card{border:1px solid var(--line);border-radius:14px;box-shadow:var(--sh)}
+.btn{border-color:#d9dfea;border-radius:9px;font-weight:600;font-size:13px;color:#24304d;transition:border-color .15s,background .15s,box-shadow .15s}
+.btn:hover{border-color:#a9b5ca;background:#f9fbfe}
+.btn.primary{box-shadow:0 4px 12px -3px rgba(2,124,255,.5)}
+.btn.primary:hover{background:var(--grad);filter:brightness(1.06)}
+input,select,textarea{border-color:#d9dfea;border-radius:9px;transition:border-color .15s,box-shadow .15s}
+input:focus,select:focus,textarea:focus{outline:0;border-color:#5aa6ff;box-shadow:0 0 0 3px rgba(2,124,255,.14)}
+th{font-size:11px;letter-spacing:.5px;color:#7a869c;background:#f8fafd;border-bottom:1px solid var(--line)}
+td{border-bottom:1px solid #eef1f6;vertical-align:middle}
+.card table tr:not(:first-child):hover td{background:#fafcff}
+.tag{font-size:11.5px;padding:3px 10px}
+.section-t{font-size:15px;font-weight:700;margin:26px 0 10px;letter-spacing:-.1px}
+.kpi{position:relative;padding:16px 18px;overflow:hidden}
+.kpi .l{font-size:11.5px;letter-spacing:.5px;color:#7a869c;padding-right:44px;line-height:1.35;min-height:31px;display:flex;align-items:center}
+.kpi .v{font-size:28px;font-weight:750;letter-spacing:-.5px;margin-top:6px;color:var(--ink)}
+.kpi .d{font-size:12.5px;color:var(--muted)}
+.kpi .ki{position:absolute;top:14px;right:14px;width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;background:#e8f2ff;color:var(--brand)}
+.kpi .ki svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.kpi.k-ok .ki{background:#e3f7ea;color:#16a34a}.kpi.k-warn .ki{background:#fff3dc;color:#d97706}.kpi.k-bad .ki{background:#fde8e8;color:#dc2626}.kpi.k-vio .ki{background:#eee9ff;color:#6d4aff}
+.kpi.k-bad .d b{color:#dc2626}
+.pnl{padding:0;overflow:hidden}
+.pnl-h{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.pnl-h h3{margin:0;font-size:15px;font-weight:700;white-space:nowrap}
+@media (max-width:860px){.pnl-h{flex-wrap:wrap;row-gap:2px;padding:12px 14px}.pnl-h .muted{flex-basis:100%}.pg-hd{align-items:stretch}.pg-hd .comp-pill{flex:1}main{padding:14px 12px 90px}}
+.pnl-h .muted{font-size:12.5px}
+.pnl-h .spacer{flex:1}
+.pnl-b{padding:2px 8px}
+.pnl table td,.pnl table th{padding:11px 12px}
+.ring{--p:0;--c:#16a34a;position:relative;display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),#e9edf4 0);flex:none}
+.ring::before{content:"";position:absolute;inset:5px;border-radius:50%;background:#fff}
+.ring b{position:relative;font-size:13.5px;font-weight:750;color:var(--c)}
+.lj-n{font-weight:650}
+.lj-s{font-size:12px;color:var(--muted);margin-top:1px}
+.up{color:#16a34a;font-weight:600}.dn{color:#dc2626;font-weight:600}
+.cnt{display:inline-flex;min-width:26px;height:24px;padding:0 8px;border-radius:7px;align-items:center;justify-content:center;font-weight:650;font-size:12.5px;background:#f1f4f9;color:#475467}
+.cnt.w{background:#fff3dc;color:#b45309}
+.mini-l{list-style:none;margin:0;padding:0}
+.mini-l li{display:flex;align-items:center;gap:10px;padding:11px 10px;border-bottom:1px solid #eef1f6}
+.mini-l li:last-child{border-bottom:0}
+.mini-l .grow{flex:1;min-width:0}
+.ok-state{display:flex;align-items:center;gap:10px;justify-content:center;padding:26px 10px;color:var(--muted);font-size:13px}
+.ok-state i{width:30px;height:30px;border-radius:50%;background:#e3f7ea;color:#16a34a;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:800}
+.pg-hd{display:flex;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.pg-hd .spacer{flex:1}
+.pg-hd .sub{margin:0}
+.comp-pill{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid #d9dfea;border-radius:10px;padding:3px 4px 3px 12px;font-size:12.5px;color:var(--muted);font-weight:600}
+.comp-pill select{border:0;width:auto;padding:5px 8px;font-weight:700;color:var(--ink);box-shadow:none!important;background:transparent}
+
 /* ===== DOCUMENTAÇÃO ===== */
 .doc-loja{margin-bottom:16px}
 .doc-hd{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:4px}
@@ -273,16 +344,21 @@ tr:last-child td{border-bottom:0}
 <div class="app">
   <aside id="aside">
     <div class="logo"><div id="side-logo">INFRAVEX<small>ITSM • Gestão de clientes</small></div><span class="sync"></span></div>
-    <a data-v="dashboard">Painel</a>
-    <a data-v="chamados">Chamados</a>
-    <a data-v="fechamento">Fechamento mensal</a>
-    <a data-v="relatorios">Relatórios</a>
-    <a data-v="orcamentos">Orçamentos</a>
-    <a data-v="clientes">Clientes e lojas</a>
-    <a data-v="docs">Documentação</a>
-    <a data-v="ativos">Equipamentos</a>
-    <a data-v="farejador">Farejador de rede</a>
-    <a data-v="config">Configurações</a>
+    <div class="nav-sec">Operação</div>
+    <a data-v="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Painel</a>
+    <a data-v="chamados"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0v5a2 2 0 0 1-2 2h-2v-7h4M3 12v5a2 2 0 0 0 2 2h2v-7H3"/></svg>Chamados</a>
+    <a data-v="fechamento"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 15.5l2 2 4-4"/></svg>Fechamento mensal</a>
+    <a data-v="relatorios"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 18v-3M12 18v-6M16 18v-2"/></svg>Relatórios</a>
+    <a data-v="orcamentos"><svg viewBox="0 0 24 24"><path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Orçamentos</a>
+    <div class="nav-sec">Cadastro</div>
+    <a data-v="clientes"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M15 9h2a2 2 0 0 1 2 2v10M9 7h2M9 11h2M9 15h2"/></svg>Clientes e lojas</a>
+    <a data-v="docs"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Documentação</a>
+    <a data-v="ativos"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Equipamentos</a>
+    <div class="nav-sec">Monitoramento</div>
+    <a data-v="farejador"><svg viewBox="0 0 24 24"><path d="M1.5 9a15 15 0 0 1 21 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>Farejador de rede</a>
+    <div class="nav-sec">Sistema</div>
+    <a data-v="config"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Configurações</a>
+    <div class="side-ft">Infravex Tecnologia</div>
   </aside>
   <main id="main"></main>
 </div>
@@ -517,39 +593,46 @@ VIEWS.dashboard=()=>{
   const abertosAgora=S.chamados.filter(t=>t.status!=='Resolvido');
   const foraSla=abertosAgora.filter(t=>!slaOk(t));
   $('#main').innerHTML=`
-  <h1 class="page">Painel</h1><p class="sub">Visão geral dos clientes na competência selecionada</p>
-  <div class="toolbar">Competência ${compSelect()}<div class="spacer"></div><button class="btn primary" onclick="editChamado()">+ Novo chamado</button></div>
+  <div class="pg-hd"><div><h1 class="page">Painel</h1><p class="sub">Visão geral dos clientes na competência selecionada</p></div><div class="spacer"></div>
+    <label class="comp-pill" style="margin:0">Competência ${compSelect()}</label><button class="btn primary" onclick="editChamado()">+ Novo chamado</button></div>
   <div class="grid g5">
-    ${kpi(rows.length,'Lojas atendidas',S.clientes.filter(c=>!c.parceiro).length+' cliente(s)')}
-    ${kpi(tot('abertos'),'Atendimentos',tot('resolvidos')+' resolvidos no mês')}
-    ${kpi(abertosAgora.length,'Chamados em aberto',foraSla.length+' fora do SLA')}
-    ${kpi(sla===null?'—':sla+'%','SLA cumprido','meta por prioridade')}
-    ${kpi(money(receita),'Faturamento do mês','contratos + visitas')}
+    ${kpi(rows.length,'Lojas atendidas',S.clientes.filter(c=>!c.parceiro).length+' cliente(s)','loja')}
+    ${kpi(tot('abertos'),'Atendimentos',tot('resolvidos')+' resolvidos no mês','atend','vio')}
+    ${kpi(abertosAgora.length,'Chamados em aberto',foraSla.length?`<b>${foraSla.length} fora do SLA</b>`:'todos dentro do SLA','aberto',foraSla.length?'bad':'warn')}
+    ${kpi(sla===null?'—':sla+'%','SLA cumprido','meta por prioridade','sla',sla===null||sla>=90?'ok':sla>=70?'warn':'bad')}
+    ${kpi(money(receita),'Faturamento do mês','contratos + visitas','fat','ok')}
   </div>
-  <div class="section-t">Saúde das lojas — ${compLabel(COMP)}</div>
-  <div class="card" style="padding:4px 8px">
+  <div class="card pnl" style="margin-top:18px">
+  <div class="pnl-h"><h3>Saúde das lojas</h3><span class="muted">${compLabel(COMP)} • da mais crítica para a mais saudável</span></div>
+  <div class="pnl-b">
   ${rows.length?`<table class="resp"><tr><th>Saúde</th><th>Loja</th><th>Atend.</th><th>Pendências</th><th>Fechamento</th><th>Motivos</th><th></th></tr>
   ${rows.map(r=>{const diff=metricas(r.l.id,prevMonth(COMP)).f?r.s.score-r.sp.score:0;return `<tr>
-    <td><span class="score" style="background:${corNivel[r.s.nivel]}">${r.s.score}</span></td>
-    <td class="grow"><b>${h(lojaNome(r.l.id))}</b><div class="muted" style="font-size:12px">${r.s.label}${diff?` • ${diff>0?'▲':'▼'} ${Math.abs(diff)} vs mês anterior`:''}</div></td>
-    <td><span class="ml">Atend.: </span>${r.m.abertos.length}</td><td><span class="ml">Pendências: </span>${r.m.pend.length?`<span class="tag t-warn">${r.m.pend.length}</span>`:'0'}</td>
-    <td>${r.m.f?'<span class="tag t-ok">Fechamento ok</span>':`<span class="tag t-warn">Fechamento pendente</span>`}</td>
-    <td class="muted full" style="font-size:12px">${h(r.s.motivos.join(' • ')||'Sem ocorrências')}</td>
+    <td style="width:64px"><span class="ring" style="--p:${r.s.score};--c:${corNivel[r.s.nivel]}"><b>${r.s.score}</b></span></td>
+    <td class="grow"><div class="lj-n">${h(lojaNome(r.l.id))}</div><div class="lj-s">${r.s.label}${diff?` • <span class="${diff>0?'up':'dn'}">${diff>0?'▲':'▼'} ${Math.abs(diff)}</span> vs mês anterior`:''}</div></td>
+    <td><span class="ml">Atend.: </span><span class="cnt">${r.m.abertos.length}</span></td><td><span class="ml">Pendências: </span><span class="cnt ${r.m.pend.length?'w':''}">${r.m.pend.length}</span></td>
+    <td>${r.m.f?'<span class="tag t-ok">✓ Fechamento ok</span>':`<span class="tag t-warn">Fechamento pendente</span>`}</td>
+    <td class="muted full" style="font-size:12px;max-width:300px">${h(r.s.motivos.join(' • ')||'Sem ocorrências')}</td>
     <td class="right full" style="white-space:nowrap"><button class="btn sm" onclick="go('fechamento','${r.l.id}')">Fechamento</button> <button class="btn sm" onclick="go('relatorios','${r.l.id}')">Relatório</button></td></tr>`}).join('')}</table>`:'<div class="empty">Cadastre clientes e lojas para começar.</div>'}
-  </div>
-  <div class="grid g2" style="margin-top:4px">
-    <div><div class="section-t">Chamados fora do SLA</div><div class="card" style="padding:4px 8px">${foraSla.length?`<table>${foraSla.map(t=>`<tr><td>#${t.num} <a class="link" onclick="editChamado('${t.id}')">${h(t.titulo)}</a><div class="muted" style="font-size:12px">${h(lojaNome(t.lojaId))} • aberto ${fmtDT(t.abertura)}</div></td><td>${tagPrio(t.prioridade)}</td></tr>`).join('')}</table>`:'<div class="empty">Nenhum chamado fora do SLA 🎉</div>'}</div></div>
-    <div><div class="section-t">Fechamentos pendentes (${compLabel(COMP)})</div><div class="card" style="padding:4px 8px">${semFech.length?`<table>${semFech.map(r=>`<tr><td>${h(lojaNome(r.l.id))}</td><td class="right"><button class="btn sm primary" onclick="go('fechamento','${r.l.id}')">Preencher</button></td></tr>`).join('')}</table>`:'<div class="empty">Todos os fechamentos preenchidos.</div>'}</div></div>
+  </div></div>
+  <div class="grid g2" style="margin-top:18px">
+    <div class="card pnl"><div class="pnl-h"><h3>Chamados fora do SLA</h3><div class="spacer"></div>${foraSla.length?`<span class="tag t-bad">${foraSla.length}</span>`:''}</div><div class="pnl-b">${foraSla.length?`<ul class="mini-l">${foraSla.map(t=>`<li><div class="grow"><a class="link" style="text-decoration:none;font-weight:600" onclick="editChamado('${t.id}')">#${t.num} ${h(t.titulo)}</a><div class="lj-s">${h(lojaNome(t.lojaId))} • aberto ${fmtDT(t.abertura)}</div></div>${tagPrio(t.prioridade)}</li>`).join('')}</ul>`:'<div class="ok-state"><i>✓</i>Nenhum chamado fora do SLA</div>'}</div></div>
+    <div class="card pnl"><div class="pnl-h"><h3>Fechamentos pendentes</h3><span class="muted">${compLabel(COMP)}</span><div class="spacer"></div>${semFech.length?`<span class="tag t-warn">${semFech.length}</span>`:''}</div><div class="pnl-b">${semFech.length?`<ul class="mini-l">${semFech.map(r=>`<li><div class="grow lj-n">${h(lojaNome(r.l.id))}</div><button class="btn sm primary" onclick="go('fechamento','${r.l.id}')">Preencher</button></li>`).join('')}</ul>`:'<div class="ok-state"><i>✓</i>Todos os fechamentos preenchidos</div>'}</div></div>
   </div>
   <div id="fj-alertas"></div>`;
   bindComp(VIEWS.dashboard);
   (FJ?Promise.resolve(FJ):fjCarregar()).then(()=>{
     const el=$('#fj-alertas');if(!el)return;const al=fjAlertas();if(!al.length)return;
-    el.innerHTML=`<div class="section-t" style="display:flex;align-items:center">${fjIcone(22)}Alertas do farejador</div><div class="card" style="padding:4px 8px"><table>${al.map(a=>`<tr><td><span class="tag ${FJ_SEV[a.sev][0]}">${FJ_SEV[a.sev][1]}</span></td><td class="grow"><b>${h(lojaNome(a.l.id))}</b><div style="font-size:13px">${h(a.txt)}</div><div class="muted" style="font-size:12px">${fmtDH(a.quando)}</div></td><td class="right"><button class="btn sm" data-fjal="${a.l.id}">Ver</button></td></tr>`).join('')}</table></div>`;
+    el.innerHTML=`<div class="card pnl" style="margin-top:18px"><div class="pnl-h">${fjIcone(22)}<h3>Alertas do farejador</h3><div class="spacer"></div><span class="tag t-n">${al.length}</span></div><div class="pnl-b"><table>${al.map(a=>`<tr><td><span class="tag ${FJ_SEV[a.sev][0]}">${FJ_SEV[a.sev][1]}</span></td><td class="grow"><b>${h(lojaNome(a.l.id))}</b><div style="font-size:13px">${h(a.txt)}</div><div class="muted" style="font-size:12px">${fmtDH(a.quando)}</div></td><td class="right"><button class="btn sm" data-fjal="${a.l.id}">Ver</button></td></tr>`).join('')}</table></div></div>`;
     el.querySelectorAll('[data-fjal]').forEach(x=>x.onclick=()=>{FJLOJA=x.dataset.fjal;FJSEL='';go('farejador')});
   }).catch(()=>{});
 };
-const kpi=(v,l,d)=>`<div class="card kpi"><div class="l">${l}</div><div class="v">${v}</div><div class="d">${d||''}</div></div>`;
+const KPI_IC={
+  loja:'<path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6"/>',
+  atend:'<path d="M3 12a9 9 0 0 1 18 0v5a2 2 0 0 1-2 2h-2v-7h4M3 12v5a2 2 0 0 0 2 2h2v-7H3"/>',
+  aberto:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  sla:'<path d="M12 3l7 3v6c0 4.5-3 8-7 9-4-1-7-4.5-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
+  fat:'<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>'};
+const kpi=(v,l,d,ic,tone)=>`<div class="card kpi${tone?' k-'+tone:''}">${ic&&KPI_IC[ic]?`<div class="ki"><svg viewBox="0 0 24 24">${KPI_IC[ic]}</svg></div>`:''}<div class="l">${l}</div><div class="v">${v}</div><div class="d">${d||''}</div></div>`;
 
 /* ================== CHAMADOS ================== */
 let FILT={loja:'',status:'abertos',q:''};
