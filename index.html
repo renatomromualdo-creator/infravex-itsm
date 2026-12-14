@@ -56,8 +56,10 @@ tr:last-child td{border-bottom:0}
 .empty{color:var(--muted);text-align:center;padding:24px}
 .section-t{font-weight:700;margin:22px 0 10px;font-size:15px}
 .modal-bg{position:fixed;inset:0;background:rgba(15,23,42,.5);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto;z-index:50}
-.modal{background:#fff;border-radius:14px;width:100%;max-width:720px;padding:22px}
-.modal h2{margin:0 0 16px;font-size:18px}
+.modal{background:#fff;border-radius:14px;width:100%;max-width:720px;padding:22px;position:relative}
+.modal h2{margin:0 0 16px;font-size:18px;padding-right:40px}
+.mclose{position:absolute;top:14px;right:14px;width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:#64748b;font-size:24px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.mclose:hover{background:#f1f5f9;color:#0f172a}
 .modal .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
 .muted{color:var(--muted)}
 .right{text-align:right}
@@ -491,11 +493,12 @@ function tagPrio(p){return `<span class="tag ${p==='Urgente'?'t-bad':p==='Alta'?
 
 /* ================== MODAL ================== */
 function modal(title,body,onSave,saveLabel='Salvar'){
-  $('#modal-root').innerHTML=`<div class="modal-bg"><div class="modal"><h2>${title}</h2><div id="mbody">${body}</div><div class="actions"><button class="btn" id="mcancel">Cancelar</button>${onSave?`<button class="btn primary" id="msave">${saveLabel}</button>`:''}</div></div></div>`;
-  $('#mcancel').onclick=closeModal;
+  $('#modal-root').innerHTML=`<div class="modal-bg"><div class="modal"><button class="mclose" id="mclose" title="Fechar (Esc)" aria-label="Fechar">&times;</button><h2>${title}</h2><div id="mbody">${body}</div><div class="actions"><button class="btn" id="mcancel">${onSave?'Cancelar':'Fechar'}</button>${onSave?`<button class="btn primary" id="msave">${saveLabel}</button>`:''}</div></div></div>`;
+  $('#mcancel').onclick=closeModal;$('#mclose').onclick=closeModal;
   if(onSave)$('#msave').onclick=()=>{if(onSave()!==false){closeModal()}};
 }
 const closeModal=()=>$('#modal-root').innerHTML='';
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&$('#modal-root').innerHTML)closeModal()});
 const val=id=>{const e=document.getElementById(id);return e?(e.type==='checkbox'?e.checked:e.value.trim()):''};
 
 const VIEWS={};
