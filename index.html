@@ -909,52 +909,82 @@ const fjIcone=(s=34)=>`<svg viewBox="0 0 64 64" width="${s}" height="${s}" style
 const FJ_SEV={alto:['t-bad','Problema'],medio:['t-warn','Atenção'],info:['t-n','Info'],ok:['t-ok','Ok']};
 let FJ=null,FJLOJA='',FJSEL='';
 function fjCarregar(){
-  if(!REMOTE){try{FJ=JSON.parse(localStorage.getItem('infravex-farejos')||'null')||{redes:[],lojas:{}}}catch(e){FJ={redes:[],lojas:{}}}FJ.chaves=FJ.chaves||[];return Promise.resolve(FJ)}
-  return gs('farejos').then(t=>{FJ=JSON.parse(t||'{}');FJ.redes=FJ.redes||[];FJ.lojas=FJ.lojas||{};FJ.chaves=FJ.chaves||[];return FJ});
+  if(!REMOTE){try{FJ=JSON.parse(localStorage.getItem('infravex-farejos')||'null')||{redes:[],lojas:{}}}catch(e){FJ={redes:[],lojas:{}}}FJ.chaves=FJ.chaves||[];FJ.avaliacoes=FJ.avaliacoes||[];return Promise.resolve(FJ)}
+  return gs('farejos').then(t=>{FJ=JSON.parse(t||'{}');FJ.redes=FJ.redes||[];FJ.lojas=FJ.lojas||{};FJ.chaves=FJ.chaves||[];FJ.avaliacoes=FJ.avaliacoes||[];return FJ});
 }
+/* avaliações = redes de possíveis clientes (id começa com av_) */
+const fjEhAv=id=>/^av_/.test(id||'');
+const fjAv=id=>((FJ&&FJ.avaliacoes)||[]).find(a=>a.id===id);
+const fjNome=id=>fjEhAv(id)?((fjAv(id)||{}).nome||'Avaliação'):lojaNome(id);
+const fjGuardaLocal=()=>{if(!REMOTE)localStorage.setItem('infravex-farejos',JSON.stringify(FJ))};
+/* espera o salvamento no Drive terminar (usado antes de converter a avaliação em loja) */
+function aguardarSalvo(ms=30000){const t0=Date.now();return new Promise((ok,nok)=>{const v=()=>{if(!REMOTE||(!pending&&!saving&&!dirty))return ok();if(Date.now()-t0>ms)return nok(new Error('O salvamento no Drive demorou demais. Tente de novo.'));setTimeout(v,400)};v()})}
 const fmtDH=s=>{if(!s)return '';const d=new Date(s);return isNaN(d)?s:d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})};
 function fjAtivo(lojaId,ap){
   const ipRe=/\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
   return S.ativos.find(a=>a.lojaId===lojaId&&((ap.mac&&(macNorm(a.mac)===ap.mac||(a.detalhe||'').toUpperCase().replace(/:/g,'-').includes(ap.mac)))||((a.ip&&a.ip===ap.ip)||((a.detalhe||'').match(ipRe)||[]).includes(ap.ip))));
 }
 VIEWS.farejador=()=>{
-  if(!S.lojas.length){$('#main').innerHTML='<h1 class="page">Farejador de rede</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
-  $('#main').innerHTML=`<h1 class="page" style="display:flex;align-items:center">${fjIcone()}Farejador de rede</h1><p class="sub">Diagnóstico da rede de cada loja: pelo notebook na visita e, a cada 6 horas, pelo servidor da loja</p>
-  <div class="toolbar"><select id="fj-loja" style="width:auto">${lojaOptions(FJLOJA,true)}</select><div class="spacer"></div><button class="btn" id="fj-inst">Como instalar no notebook</button> <button class="btn" id="fj-atu">Atualizar</button></div>
+  $('#main').innerHTML=`<h1 class="page" style="display:flex;align-items:center">${fjIcone()}Farejador de rede</h1><p class="sub">Diagnóstico da rede de cada loja (pelo notebook na visita e, a cada 6 horas, pelo servidor da loja) e avaliação da rede de possíveis clientes</p>
+  <div class="toolbar"><select id="fj-loja" style="width:auto"></select><div class="spacer"></div><button class="btn" id="fj-nova-av">+ Avaliação de possível cliente</button> <button class="btn" id="fj-inst">Como instalar no notebook</button> <button class="btn" id="fj-atu">Atualizar</button></div>
   <div id="fj-body"><div class="empty">Carregando...</div></div>`;
   $('#fj-loja').onchange=e=>{FJLOJA=e.target.value;FJSEL='';fjRender()};
   $('#fj-inst').onclick=fjInstalar;
+  $('#fj-nova-av').onclick=fjNovaAv;
   $('#fj-atu').onclick=()=>{FJ=null;VIEWS.farejador()};
   (FJ?Promise.resolve(FJ):fjCarregar()).then(fjRender).catch(e=>{const b=$('#fj-body');if(b)b.innerHTML=`<div class="empty">Não foi possível carregar as farejadas: ${h(e.message||e)}</div>`});
 };
+function fjSelectOpts(){
+  const avs=[...(FJ.avaliacoes||[])].sort((a,b)=>a.nome.localeCompare(b.nome));
+  if(FJLOJA&&!S.lojas.some(l=>l.id===FJLOJA)&&!avs.some(a=>a.id===FJLOJA))FJLOJA='';
+  return `<option value="">Todas as lojas e avaliações</option>${S.lojas.length?`<optgroup label="Clientes fixos">${lojaOptions(FJLOJA,false)}</optgroup>`:''}${avs.length?`<optgroup label="Avaliações (possíveis clientes)">${avs.map(a=>`<option value="${a.id}" ${a.id===FJLOJA?'selected':''}>${h(a.nome)}</option>`).join('')}</optgroup>`:''}`;
+}
+const fjResumo=f=>{const c=s=>f?(f.achados||[]).filter(a=>a.sev===s).length:0;return f?`${c('alto')?`<span class="tag t-bad">${c('alto')} problema(s)</span> `:''}${c('medio')?`<span class="tag t-warn">${c('medio')} atenção</span> `:''}${!c('alto')&&!c('medio')?'<span class="tag t-ok">Tudo ok</span>':''}`:'<span class="muted">nunca farejada</span>'};
+function fjNovaAv(){
+  modal('Nova avaliação de possível cliente',`<p class="hint" style="margin-top:0">Para farejar a rede de quem ainda não é cliente fixo. O resultado fica separado das lojas e pode virar um relatório em PDF, um orçamento e, se fechar, um cliente.</p>
+   <div class="grid g2"><div style="grid-column:1/-1"><label>Nome do possível cliente</label><input id="av-nome" placeholder="Ex.: Padaria Bom Pão — Mooca"></div>
+   <div style="grid-column:1/-1"><label>Contato (opcional)</label><input id="av-cont" placeholder="Ex.: Carlos, (11) 98888-7777"></div></div>
+   <p class="hint">Depois, na rede do possível cliente, rode o farejador no notebook e escolha esta avaliação na lista (ou crie direto por lá com a opção <b>N</b>).</p>`,()=>{
+    const nome=val('av-nome'),cont=val('av-cont');if(!nome){alert('Informe o nome.');return false}
+    const fim=av=>{FJ.avaliacoes.push(av);fjGuardaLocal();FJLOJA=av.id;FJSEL='';VIEWS.farejador();toast('Avaliação criada')};
+    if(!REMOTE)fim({id:'av_'+uid(),nome,contato:cont,obs:'',criadaEm:new Date().toISOString()});
+    else gs('novaAvaliacao',nome,cont).then(fim).catch(e=>alert('Erro: '+(e.message||e)));
+  },'Criar');
+  setTimeout(()=>$('#av-nome')&&$('#av-nome').focus(),50);
+}
 function fjInstalar(){
   modal('Farejador no notebook (Windows)',`<div style="display:flex;align-items:center;margin-bottom:12px">${fjIcone(48)}<div><b>Farejador Infravex</b><div class="hint">Atalho com este ícone na área de trabalho</div></div></div><ol style="padding-left:18px;line-height:1.7;margin:0">
    <li>No notebook, abra o <b>PowerShell</b> (menu Iniciar → digite "PowerShell").</li>
    <li>Cole este comando e tecle Enter:<div style="display:flex;gap:8px;margin:6px 0"><code style="flex:1;font-size:12px;word-break:break-all;background:#f1f5f9;padding:8px;border-radius:6px">${h(FJ_INSTALAR)}</code><button class="btn sm" id="fj-cop">Copiar</button></div></li>
    <li>Aparece o atalho <b>Farejador Infravex</b> na área de trabalho. Na primeira vez ele pede a <b>chave do app</b> (Configurações → App no celular → Copiar chave).</li>
-   <li>Na loja: conecte o notebook na rede (cabo ou Wi-Fi) e dê dois cliques no atalho. Na primeira vez em cada rede, escolha a loja; depois ela é reconhecida sozinha.</li>
+   <li>Na loja: conecte o notebook na rede (cabo ou Wi-Fi) e dê dois cliques no atalho. Na primeira vez em cada rede, escolha a loja; depois ela é reconhecida sozinha. Na rede de um <b>possível cliente</b>, escolha <b>N) Nova avaliação</b>.</li>
    <li>Em cerca de 1 minuto o resultado aparece aqui.</li></ol>
    <p class="hint" style="margin-top:12px">A varredura é leve (ping, portas comuns e um teste de download de 10 s) e só roda em redes que você vinculou a uma loja. Para ler o Wi-Fi, a Localização do Windows precisa estar ativa.</p>`);
   $('#fj-cop').onclick=()=>navigator.clipboard.writeText(FJ_INSTALAR).then(()=>{$('#fj-cop').textContent='Copiado ✓'}).catch(()=>alert('Selecione o comando e copie manualmente.'));
 }
 function fjRender(){
   const b=$('#fj-body');if(!b||!FJ)return;
+  const sel=$('#fj-loja');if(sel)sel.innerHTML=fjSelectOpts();
   if(!FJLOJA){
     const ls=S.lojas.map(l=>({l,f:(FJ.lojas[l.id]||[])[0]})).sort((x,y)=>(y.f?y.f.data:'').localeCompare(x.f?x.f.data:''));
-    const algum=ls.some(x=>x.f);
+    const avs=(FJ.avaliacoes||[]).map(a=>({a,f:(FJ.lojas[a.id]||[])[0]})).sort((x,y)=>((y.f?y.f.data:y.a.criadaEm)||'').localeCompare((x.f?x.f.data:x.a.criadaEm)||''));
+    const algum=ls.some(x=>x.f)||avs.some(x=>x.f);
     b.innerHTML=(algum?'':`<div class="card" style="margin-bottom:14px"><b>Nenhuma farejada ainda.</b><div class="hint">Instale o farejador no notebook e rode na próxima visita. <a class="link" id="fj-inst2">Ver como instalar</a></div></div>`)+
-    `<div class="card" style="padding:4px 8px"><table class="resp"><tr><th>Loja</th><th>Última farejada</th><th>Resultado</th><th>Servidor</th><th></th></tr>${ls.map(({l,f})=>{
-      const c=s=>f?(f.achados||[]).filter(a=>a.sev===s).length:0;
-      return `<tr><td><b>${h(lojaNome(l.id))}</b></td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${f?`${c('alto')?`<span class="tag t-bad">${c('alto')} problema(s)</span> `:''}${c('medio')?`<span class="tag t-warn">${c('medio')} atenção</span> `:''}${!c('alto')&&!c('medio')?'<span class="tag t-ok">Tudo ok</span>':''}`:'<span class="muted">nunca farejada</span>'}</td><td>${fjSrvTag(l.id)}</td><td class="right"><button class="btn sm" data-fjl="${l.id}">Ver</button></td></tr>`}).join('')}</table></div>`;
-    b.querySelectorAll('[data-fjl]').forEach(x=>x.onclick=()=>{FJLOJA=x.dataset.fjl;FJSEL='';$('#fj-loja').value=FJLOJA;fjRender()});
+    (ls.length?`<div class="card" style="padding:4px 8px"><table class="resp"><tr><th>Loja</th><th>Última farejada</th><th>Resultado</th><th>Servidor</th><th></th></tr>${ls.map(({l,f})=>`<tr><td><b>${h(lojaNome(l.id))}</b></td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${fjResumo(f)}</td><td>${fjSrvTag(l.id)}</td><td class="right"><button class="btn sm" data-fjl="${l.id}">Ver</button></td></tr>`).join('')}</table></div>`:'')+
+    `<div class="card" style="margin-top:14px;padding:12px 8px 4px"><div style="display:flex;align-items:center;gap:10px;padding:0 8px;flex-wrap:wrap"><b>Avaliações de possíveis clientes</b><span class="hint" style="flex:1">Redes de quem ainda não é cliente fixo: relatório em PDF para apresentar, orçamento e, se fechar, vira cliente.</span><button class="btn sm primary" id="fj-nova-av2">+ Nova avaliação</button></div>
+    ${avs.length?`<table class="resp"><tr><th>Possível cliente</th><th>Contato</th><th>Última farejada</th><th>Resultado</th><th></th></tr>${avs.map(({a,f})=>`<tr><td><b>${h(a.nome)}</b> <span class="tag t-b">avaliação</span></td><td class="muted">${h(a.contato||'')}</td><td class="muted">${f?fmtDH(f.data):'—'}</td><td>${f?fjResumo(f):'<span class="muted">aguardando farejada</span>'}</td><td class="right"><button class="btn sm" data-fjl="${a.id}">Ver</button></td></tr>`).join('')}</table>`:'<div class="empty" style="padding:14px">Nenhuma avaliação. Na rede de um possível cliente, rode o farejador e escolha <b>N) Nova avaliação</b>, ou crie aqui antes.</div>'}</div>`;
+    b.querySelectorAll('[data-fjl]').forEach(x=>x.onclick=()=>{FJLOJA=x.dataset.fjl;FJSEL='';fjRender()});
     if($('#fj-inst2'))$('#fj-inst2').onclick=fjInstalar;
+    $('#fj-nova-av2').onclick=fjNovaAv;
     return;
   }
+  const ehAv=fjEhAv(FJLOJA),av=ehAv?fjAv(FJLOJA):null;
   const lista=FJ.lojas[FJLOJA]||[];
   const redes=FJ.redes.filter(r=>r.lojaId===FJLOJA);
-  const redesHtml=redes.length?`<div class="card" style="margin-top:14px"><b>Redes vinculadas a esta loja</b><div class="hint">O farejador reconhece a loja pelo roteador (MAC do gateway).</div>${redes.map(r=>`<div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><code>${h(r.gwMac)}</code><span class="muted">${h(r.gateway)}${r.ssid?' • Wi-Fi '+h(r.ssid):''} • desde ${fmtDH(r.em)}</span><button class="btn sm" data-fjdes="${h(r.gwMac)}">Desvincular</button></div>`).join('')}</div>`:'';
-  const srvHtml=fjSrvCard(FJLOJA);
-  if(!lista.length){b.innerHTML=`<div class="card"><div class="empty">Esta loja ainda não foi farejada. <a class="link" id="fj-inst2">Ver como instalar no notebook</a></div></div>${srvHtml}${redesHtml}`;if($('#fj-inst2'))$('#fj-inst2').onclick=fjInstalar;fjBindRedes();fjBindSrv();return}
+  const redesHtml=redes.length?`<div class="card" style="margin-top:14px"><b>Redes vinculadas ${ehAv?'a esta avaliação':'a esta loja'}</b><div class="hint">O farejador reconhece a rede pelo roteador (MAC do gateway).</div>${redes.map(r=>`<div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap"><code>${h(r.gwMac)}</code><span class="muted">${h(r.gateway)}${r.ssid?' • Wi-Fi '+h(r.ssid):''} • desde ${fmtDH(r.em)}</span><button class="btn sm" data-fjdes="${h(r.gwMac)}">Desvincular</button></div>`).join('')}</div>`:'';
+  const srvHtml=ehAv?fjAvCard(av):fjSrvCard(FJLOJA);
+  const bindExtras=()=>{fjBindRedes();if(ehAv)fjBindAv(av,lista[0]);else fjBindSrv()};
+  if(!lista.length){b.innerHTML=`${ehAv?srvHtml:''}<div class="card" style="${ehAv?'margin-top:14px':''}"><div class="empty">${ehAv?'Esta avaliação ainda não tem farejada. Na rede do possível cliente, rode o farejador no notebook e escolha esta avaliação na lista.':'Esta loja ainda não foi farejada.'} <a class="link" id="fj-inst2">Ver como instalar no notebook</a></div></div>${ehAv?'':srvHtml}${redesHtml}`;if($('#fj-inst2'))$('#fj-inst2').onclick=fjInstalar;bindExtras();return}
   const i=Math.max(0,lista.findIndex(f=>f.id===FJSEL));const f=lista[i],ant=lista.slice(i+1).find(x=>fjOrig(x)===fjOrig(f));
   const net=f.internet||{},gw=net.gw||{},ext=net.ext||{},w=f.wifi||null,r=f.rede||{};
   const dnsMs=(net.dns||[]).filter(d=>d.ms!=null).map(d=>d.ms);
@@ -963,16 +993,16 @@ function fjRender(){
   const novos=ant?aps.filter(a=>a.mac&&!a.aleatorio&&!fixos(ant.aparelhos).includes(a.mac)):[];
   const sumiram=ant?(ant.aparelhos||[]).filter(a=>a.mac&&!a.aleatorio&&!fixos(aps).includes(a.mac)):[];
   const apNome=a=>a.nome?`${h(a.nome)} (${h(a.ip)})`:h(a.ip);
-  b.innerHTML=`<div class="toolbar" style="margin-top:0"><label style="margin:0">Farejada</label><select id="fj-sel" style="width:auto">${lista.map(x=>`<option value="${x.id}" ${x.id===f.id?'selected':''}>${fmtDH(x.data)} • ${fjOrig(x)}</option>`).join('')}</select><div class="spacer"></div><button class="btn primary" id="fj-ch">Abrir chamado com este diagnóstico</button> <button class="btn sm danger" id="fj-del">Excluir</button></div>
+  b.innerHTML=`<div class="toolbar" style="margin-top:0"><label style="margin:0">Farejada</label><select id="fj-sel" style="width:auto">${lista.map(x=>`<option value="${x.id}" ${x.id===f.id?'selected':''}>${fmtDH(x.data)} • ${fjOrig(x)}</option>`).join('')}</select><div class="spacer"></div>${ehAv?'<button class="btn primary" id="fj-av-pdf">Relatório para o cliente (PDF)</button>':'<button class="btn primary" id="fj-ch">Abrir chamado com este diagnóstico</button>'} <button class="btn sm danger" id="fj-del">Excluir</button></div>${ehAv?srvHtml:''}
   <p class="hint" style="margin:-6px 0 12px">${fjOrig(f)==='servidor'?'Servidor':'Notebook'} ${h(f.notebook||'')} • ${h(r.tipo||'')} ${h(r.ip||'')}/${h(r.prefixo||'')} • gateway ${h(r.gateway||'')} • DNS ${h((r.dns||[]).join(', '))} • ${f.duracao||'?'} s${w&&w.ssid?` • Wi-Fi <b>${h(w.ssid)}</b>, sinal ${w.sinal}%, canal ${w.canal} (${h(w.banda||'')}), ${h(w.auth||'')}`:''}</p>
   <div class="grid g4" style="margin-bottom:14px">${kpi(ext.med!=null?ext.med+' ms':'—','Internet',ext.med!=null?`perda ${ext.perda}% • jitter ${ext.jitter??'—'} ms`:'ping bloqueado')}${kpi(net.down!=null?net.down+' Mbps':'—','Download',f.download===false?'medido só de madrugada':'teste de 10 s')}${kpi(gw.med!=null?gw.med+' ms':'—','Roteador',`perda ${gw.perda??'—'}%`)}${kpi(aps.length,'Aparelhos',ant?`${novos.length} novo(s) • ${sumiram.length} sumiu(ram)`:'primeira farejada')}</div>
   <div class="card"><b>Diagnóstico</b>${(f.achados||[]).map(a=>`<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)"><span class="tag ${FJ_SEV[a.sev][0]}" style="min-width:72px;text-align:center">${FJ_SEV[a.sev][1]}</span><div><b>${h(a.titulo)}</b>${a.det?`<div class="muted" style="font-size:13px">${h(a.det)}</div>`:''}${a.sug?`<div style="font-size:13px;margin-top:2px">→ ${h(a.sug)}</div>`:''}</div></div>`).join('')}</div>
   ${ant&&(novos.length||sumiram.length)?`<div class="card" style="margin-top:14px"><b>Mudanças desde ${fmtDH(ant.data)}</b>${novos.length?`<div style="margin-top:6px"><span class="tag t-b">Novos</span> ${novos.map(apNome).join(', ')}</div>`:''}${sumiram.length?`<div style="margin-top:6px"><span class="tag t-warn">Sumiram</span> ${sumiram.map(apNome).join(', ')}</div>`:''}</div>`:''}
-  <div class="card" style="margin-top:14px;padding:4px 8px"><table class="resp"><tr><th>IP</th><th>Nome</th><th>MAC</th><th>Tipo provável</th><th>Portas abertas</th><th>Cadastro</th></tr>${aps.map((a,k)=>{const at=fjAtivo(FJLOJA,a);return `<tr><td><b>${h(a.ip)}</b>${a.ip===r.gateway?' <span class="tag t-n">gateway</span>':''}</td><td>${h(a.nome||'')}</td><td class="muted"><code style="font-size:12px;white-space:nowrap">${h(a.mac||'')}</code></td><td>${h(a.tipo||'')}</td><td class="muted" style="font-size:12px">${(a.portas||[]).map(p=>FJ_PORTAS[p]||p).join(', ')}</td><td>${at?`<span class="tag t-ok">✓ ${h(at.nome)}</span>`:a.aleatorio?'<span class="muted">celular</span>':`<button class="btn sm" data-fjcad="${k}">Cadastrar</button>`}</td></tr>`}).join('')}</table></div>
-  ${srvHtml}${redesHtml}`;
+  <div class="card" style="margin-top:14px;padding:4px 8px"><table class="resp"><tr><th>IP</th><th>Nome</th><th>MAC</th><th>Tipo provável</th><th>Portas abertas</th>${ehAv?'':'<th>Cadastro</th>'}</tr>${aps.map((a,k)=>{const at=ehAv?null:fjAtivo(FJLOJA,a);return `<tr><td><b>${h(a.ip)}</b>${a.ip===r.gateway?' <span class="tag t-n">gateway</span>':''}</td><td>${h(a.nome||'')}</td><td class="muted"><code style="font-size:12px;white-space:nowrap">${h(a.mac||'')}</code></td><td>${h(a.tipo||'')}</td><td class="muted" style="font-size:12px">${(a.portas||[]).map(p=>FJ_PORTAS[p]||p).join(', ')}</td>${ehAv?'':`<td>${at?`<span class="tag t-ok">✓ ${h(at.nome)}</span>`:a.aleatorio?'<span class="muted">celular</span>':`<button class="btn sm" data-fjcad="${k}">Cadastrar</button>`}</td>`}</tr>`}).join('')}</table></div>
+  ${ehAv?'':srvHtml}${redesHtml}`;
   $('#fj-sel').onchange=e=>{FJSEL=e.target.value;fjRender()};
   b.querySelectorAll('[data-fjcad]').forEach(x=>x.onclick=()=>{const a=aps[+x.dataset.fjcad];const tp=TIPOS_ATIVO.includes(a.tipo)?a.tipo:(a.tipo==='Celular / pessoal'?'Outro':'PC / Caixa');editAtivo(null,{lojaId:FJLOJA,tipo:tp,nome:a.nome||'',ip:a.ip,mac:a.mac||''})});
-  $('#fj-ch').onclick=()=>{
+  if($('#fj-ch'))$('#fj-ch').onclick=()=>{
     const imp=(f.achados||[]).filter(a=>a.sev==='alto'||a.sev==='medio');
     const txt=`Diagnóstico de rede (Farejador) em ${fmtDH(f.data)}.\nInternet: ${ext.med!=null?ext.med+' ms, perda '+ext.perda+'%':'ping bloqueado'} • Download: ${net.down??'—'} Mbps • ${aps.length} aparelhos na rede.\n\n`+(imp.length?imp.map(a=>`- ${a.titulo}${a.det?' ('+a.det+')':''}${a.sug?'\n  Sugestão: '+a.sug:''}`).join('\n'):'Nenhum problema encontrado.');
     editChamado(null,{lojaId:FJLOJA,titulo:imp.length?'Diagnóstico de rede: '+imp.length+' ponto(s) a corrigir':'Preventiva: diagnóstico de rede ok',natureza:imp.some(a=>a.sev==='alto')?'Incidente':'Solicitação',categoria:'Rede / Internet',tipo:'Visita',descricao:txt});
@@ -981,7 +1011,7 @@ function fjRender(){
     const done=()=>{FJ.lojas[FJLOJA]=(FJ.lojas[FJLOJA]||[]).filter(x=>x.id!==f.id);FJSEL='';fjRender()};
     if(!REMOTE){const d=JSON.parse(localStorage.getItem('infravex-farejos')||'{"redes":[],"lojas":{}}');d.lojas[FJLOJA]=(d.lojas[FJLOJA]||[]).filter(x=>x.id!==f.id);localStorage.setItem('infravex-farejos',JSON.stringify(d));return done()}
     gs('excluirFarejo',FJLOJA,f.id).then(done).catch(e=>alert('Erro: '+(e.message||e)))};
-  fjBindRedes();fjBindSrv();
+  if(ehAv){fjBindRedes();fjBindAv(av,f)}else{fjBindRedes();fjBindSrv()}
 }
 function fjSrvTag(lojaId){
   const c=fjChave(lojaId);if(!c)return '<span class="muted">—</span>';
@@ -1027,6 +1057,113 @@ function fjBindRedes(){
     const mac=x.dataset.fjdes;const done=()=>{FJ.redes=FJ.redes.filter(r=>r.gwMac!==mac);fjRender()};
     if(!REMOTE)return done();
     gs('desvincularRede',mac).then(done).catch(e=>alert('Erro: '+(e.message||e)))});
+}
+
+/* ---------- avaliação de possível cliente ---------- */
+function fjAvCard(av){
+  return `<div class="card" style="margin-bottom:14px;border-left:4px solid var(--brand)"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:200px"><b style="font-size:16px">${h(av.nome)}</b> <span class="tag t-b">avaliação • possível cliente</span><div class="muted" style="font-size:13px;margin-top:2px">${av.contato?h(av.contato)+' • ':''}criada em ${fmtDH(av.criadaEm)}</div>${av.obs?`<div style="font-size:13px;margin-top:4px;white-space:pre-wrap">${h(av.obs)}</div>`:''}</div>
+   <button class="btn sm" id="fj-av-orc">Gerar orçamento</button> <button class="btn sm primary" id="fj-av-cli">Fechou! Tornar cliente</button> <button class="btn sm" id="fj-av-ed">Editar</button> <button class="btn sm danger" id="fj-av-del">Excluir avaliação</button></div></div>`;
+}
+function fjBindAv(av,f){
+  if($('#fj-av-pdf'))$('#fj-av-pdf').onclick=()=>fjPdfAv(av,f);
+  $('#fj-av-orc').onclick=()=>fjOrcAv(av,f);
+  $('#fj-av-cli').onclick=()=>fjTornarCliente(av);
+  $('#fj-av-ed').onclick=()=>fjEditAv(av);
+  $('#fj-av-del').onclick=()=>{
+    if(!confirm(`Excluir a avaliação "${av.nome}" e todas as farejadas dela? Não dá para desfazer.`))return;
+    const done=()=>{FJ.avaliacoes=FJ.avaliacoes.filter(a=>a.id!==av.id);delete FJ.lojas[av.id];FJ.redes=FJ.redes.filter(r=>r.lojaId!==av.id);fjGuardaLocal();FJLOJA='';FJSEL='';fjRender();toast('Avaliação excluída')};
+    if(!REMOTE)return done();
+    gs('excluirAvaliacao',av.id).then(done).catch(e=>alert('Erro: '+(e.message||e)));
+  };
+}
+function fjEditAv(av){
+  modal('Editar avaliação',`<div class="grid g2"><div style="grid-column:1/-1"><label>Nome do possível cliente</label><input id="av-nome" value="${h(av.nome)}"></div>
+   <div style="grid-column:1/-1"><label>Contato</label><input id="av-cont" value="${h(av.contato||'')}"></div>
+   <div style="grid-column:1/-1"><label>Observações (uso interno)</label><textarea id="av-obs" placeholder="Ex.: indicação do Moela; dono quer trocar o Wi-Fi">${h(av.obs||'')}</textarea></div></div>`,()=>{
+    const n={nome:val('av-nome'),contato:val('av-cont'),obs:val('av-obs')};if(!n.nome){alert('Informe o nome.');return false}
+    const done=()=>{Object.assign(av,n);fjGuardaLocal();fjRender()};
+    if(!REMOTE)done();else gs('editarAvaliacao',av.id,n).then(done).catch(e=>alert('Erro: '+(e.message||e)));
+  });
+}
+/* relatório de uma página para apresentar ao possível cliente */
+function fjRelAv(av,f){
+  const e=empresa(),net=f.internet||{},ext=net.ext||{},gw=net.gw||{},w=f.wifi||null,aps=f.aparelhos||[];
+  const ach=(f.achados||[]).filter(a=>a.sev!=='info'||/celular|pessoais/i.test(a.titulo));
+  const nA=ach.filter(a=>a.sev==='alto').length,nM=ach.filter(a=>a.sev==='medio').length;
+  const porTipo={};aps.forEach(a=>{const t=a.aleatorio?'Celulares / pessoais':(a.tipo||'Outros');porTipo[t]=(porTipo[t]||0)+1});
+  const geral=nA?`Encontramos <b>${nA} problema(s)</b>${nM?` e <b>${nM} ponto(s) de atenção</b>`:''} na rede. Eles podem causar lentidão, quedas ou riscos de segurança e merecem correção.`
+    :nM?`A rede funciona, mas encontramos <b>${nM} ponto(s) de atenção</b> que podem ser melhorados.`:'A rede está em boas condições no momento da avaliação. Recomendamos acompanhamento periódico.';
+  const cor={alto:'#dc2626',medio:'#d97706',info:'#64748b',ok:'#16a34a'},nome={alto:'Problema',medio:'Atenção',info:'Observação',ok:'Ok'};
+  return `<div class="rpt">
+  <div class="hd"><div><h1>DIAGNÓSTICO DE REDE</h1><p><b>Cliente:</b> ${h(av.nome)}</p><p><b>Data da avaliação:</b> ${fmtDH(f.data)}</p></div>
+    <div class="brand"><img src="${logoSrc()}" alt="${h(e.razao)}"></div></div>
+  <div class="kp"><div><b>${ext.med!=null?ext.med+' ms':'—'}</b><span>Resposta da internet</span></div><div><b>${net.down!=null?net.down+' Mbps':'—'}</b><span>Download (teste)</span></div><div><b>${aps.length}</b><span>Aparelhos na rede</span></div><div><b style="color:${nA?'#dc2626':nM?'#d97706':'#16a34a'}">${nA+nM}</b><span>Pontos a corrigir</span></div></div>
+  <h3><span class="ic"></span>Situação geral</h3>
+  <div class="box ${nA||nM?'att':''}"><p>${geral}</p>
+   <p style="font-size:11.5px;color:#475569">Internet: perda de pacotes ${ext.perda??'—'}%${ext.jitter!=null?`, oscilação ${ext.jitter} ms`:''} • Roteador: ${gw.med!=null?gw.med+' ms':'—'}, perda ${gw.perda??'—'}%${w&&w.ssid?` • Wi-Fi "${h(w.ssid)}": sinal ${w.sinal}%, canal ${h(w.canal)}${w.banda?' ('+h(w.banda)+')':''}, ${h(w.auth||'')}`:''}</p></div>
+  <h3><span class="ic"></span>O que encontramos</h3>
+  <table><tr><th style="width:84px">Nível</th><th>Item</th><th>Recomendação</th></tr>
+  ${ach.map(a=>`<tr><td><b style="color:${cor[a.sev]}">${nome[a.sev]}</b></td><td><b>${h(a.titulo)}</b>${a.det?`<div style="color:#64748b;font-size:10.5px">${h(a.det)}</div>`:''}</td><td>${h(a.sug||'—')}</td></tr>`).join('')||'<tr><td colspan="3">Nenhum ponto encontrado.</td></tr>'}
+  </table>
+  <h3><span class="ic"></span>Aparelhos encontrados</h3>
+  <div class="box" style="display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px">${Object.entries(porTipo).sort((a,b)=>b[1]-a[1]).map(([t,n])=>`<span><b style="color:var(--brand)">${n}</b> ${h(t)}</span>`).join('')||'Nenhum'}</div>
+  <h3><span class="ic" style="background:#16a34a"></span>Como a Infravex pode ajudar</h3>
+  <div class="box"><p>Corrigimos os pontos acima e cuidamos da sua rede todo mês: suporte remoto e presencial, preventivas e monitoramento automático da rede, com aviso quando algo sai do normal (internet instável, equipamento fora do ar, risco de segurança).</p></div>
+  <p style="font-size:10px;color:#94a3b8;margin-top:8px">Avaliação feita com varredura leve no momento da visita (testes de resposta, portas comuns e um teste de download de 10 s). Os resultados podem variar conforme o horário e o uso da rede.</p>
+  <div class="ft"><img src="${S.config.logo||$('#bi-sim').src}" alt="" style="height:24px;display:block;margin:0 auto 3px"><b>${h(e.razao)} • CNPJ ${h(fmtCNPJ(e.cnpj))}</b><i>${h([fmtFone(e.telefone),e.email].filter(Boolean).join(' • '))}</i></div>
+  </div>`;
+}
+function fjPdfAv(av,f){
+  const b=$('#fj-body');
+  b.innerHTML=`<div class="toolbar" style="margin-top:0"><button class="btn" id="fj-pdf-v">← Voltar</button><div class="spacer"></div><button class="btn primary" id="fj-pdf-p">Imprimir / PDF</button></div>
+   <p class="hint no-print" style="margin:-6px 0 10px">Relatório de uma página para apresentar ao possível cliente. Não mostra a lista de MACs nem dados internos.</p>
+   <div class="report-wrap"><div class="rpt-pg">${fjRelAv(av,f)}</div></div>`;
+  fitReports();prepararImpressao();
+  $('#fj-pdf-v').onclick=fjRender;
+  $('#fj-pdf-p').onclick=()=>{const t=document.title;document.title='Diagnostico de rede - '+av.nome;window.print();document.title=t};
+}
+function fjOrcAv(av,f){
+  const pts=f?(f.achados||[]).filter(a=>a.sev==='alto'||a.sev==='medio'):[];
+  const o=novoOrc();
+  o.avulso.nome=av.nome;o.avulso.contato=av.contato||'';
+  o.titulo='Adequação da rede — '+av.nome;
+  o.escopo=f?(`Correção dos pontos encontrados no diagnóstico de rede de ${fmtDH(f.data)}:\n`+(pts.length?pts.map(a=>`- ${a.titulo}${a.sug?': '+a.sug:''}`).join('\n'):'- Nenhum problema encontrado; revisão preventiva da rede.')):'';
+  o.itens=pts.length?pts.map(a=>({desc:a.titulo,tipo:'Serviço',qtd:1,valor:''})):[{desc:'',tipo:'Serviço',qtd:1,valor:''}];
+  go('orcamentos');OEDIT=o;orcEditor();
+  toast('Orçamento preenchido com o diagnóstico. Ajuste os valores e salve.');
+}
+function fjTornarCliente(av){
+  const [cn,ct]=[av.nome.split(/\s+[—-]\s+/)[0],av.nome.split(/\s+[—-]\s+/)[1]||'Matriz'];
+  const tel=((av.contato||'').match(/\(?\d{2}\)?\s?\d{4,5}-?\d{4}/)||[''])[0];
+  const opts=`<option value="">— Novo cliente —</option>`+S.clientes.map(c=>`<option value="${c.id}">${h(c.nome)}</option>`).join('');
+  modal('Tornar cliente: '+h(av.nome),`<p class="hint" style="margin-top:0">Cria a loja e passa para ela as farejadas e a rede desta avaliação. A avaliação sai da lista de possíveis clientes.</p>
+   <div class="grid g2"><div style="grid-column:1/-1"><label>Cliente</label><select id="tc-cli">${opts}</select></div>
+   <div id="tc-novo" style="grid-column:1/-1"><div class="grid g2"><div style="grid-column:1/-1"><label>Nome do novo cliente</label><input id="tc-nome" value="${h(cn)}"></div>
+    <div><label>Responsável</label><input id="tc-resp" value="${h((av.contato||'').replace(tel,'').replace(/[,•\s]+$/,'').trim())}"></div><div><label>Telefone / WhatsApp</label><input id="tc-tel" value="${h(tel)}"></div></div></div>
+   <div><label>Nome da unidade (loja)</label><input id="tc-uni" value="${h(ct)}"></div><div><label>Valor do contrato mensal (R$)</label><input type="number" step="0.01" id="tc-val"></div></div>
+   <p class="hint">Depois você completa razão social, CNPJ e endereço em Clientes e lojas.</p>`,()=>{
+    const cid=val('tc-cli'),uni=val('tc-uni');
+    if(!uni){alert('Informe o nome da unidade.');return false}
+    if(!cid&&!val('tc-nome')){alert('Informe o nome do cliente.');return false}
+    let clienteId=cid;
+    if(!cid){clienteId=uid();S.clientes.push({id:clienteId,nome:val('tc-nome'),documento:'',contato:val('tc-resp'),telefone:val('tc-tel'),email:''})}
+    const lojaId=uid();
+    S.lojas.push({id:lojaId,clienteId,nome:uni,endereco:'',razaoSocial:'',cnpj:'',valorContrato:+val('tc-val')||0,valorVisita:0});
+    save();
+    const fim=()=>{
+      FJ.lojas[lojaId]=(FJ.lojas[av.id]||[]).map(x=>Object.assign(x,{lojaId})).concat(FJ.lojas[lojaId]||[]);delete FJ.lojas[av.id];
+      FJ.redes.forEach(r=>{if(r.lojaId===av.id)r.lojaId=lojaId});FJ.avaliacoes=FJ.avaliacoes.filter(a=>a.id!==av.id);fjGuardaLocal();
+      FJLOJA=lojaId;FJSEL='';VIEWS.farejador();toast('Agora é cliente: '+lojaNome(lojaId));
+    };
+    if(!REMOTE){fim();return}
+    toast('Salvando o novo cliente…');
+    const tentar=()=>aguardarSalvo().then(()=>gs('converterAvaliacao',av.id,lojaId)).then(fim).catch(e=>{
+      if(confirm('A loja foi criada, mas as farejadas ainda não foram transferidas para ela ('+(e.message||e)+').\n\nTentar transferir de novo?'))tentar();
+    });
+    tentar();
+  },'Tornar cliente');
+  const sync=()=>{$('#tc-novo').style.display=$('#tc-cli').value?'none':'block'};
+  $('#tc-cli').onchange=sync;sync();
 }
 
 /* ================== DOCUMENTAÇÃO ================== */
