@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.5'
+$VERSAO = '1.6'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
@@ -90,6 +90,7 @@ function Invoke-Api($fn, [object[]]$fnArgs = @()) {
     throw 'Chave inválida. Rode o farejador de novo e cole a chave atual do app.'
   }
   if ($j.erro) { throw "Servidor: $($j.erro)" }
+  $script:UltimaResp = $j
   return $j.r
 }
 
@@ -292,6 +293,7 @@ function Invoke-Analise($r, $ctxAtivos) {
     if ($r.internet.down -lt 10) { Add-Achado 'medio' "Download baixo no teste ($($r.internet.down) Mbps)" 'Medido em 10 s; pode variar com o uso da loja no momento.' 'Compare com o plano contratado; repita fora do horário de pico.' }
     else { Add-Achado 'ok' "Download de $($r.internet.down) Mbps" '' '' }
   }
+  foreach ($c in @($r.correcoes)) { if ($c.ok) { Add-Achado 'ok' "🔧 Corrigido automaticamente: $($c.titulo)" '' '' } }
   $dnsRuins = @($r.internet.dns | Where-Object { $_.falhas -gt 0 })
   foreach ($d in $dnsRuins) { Add-Achado 'alto' "DNS $($d.srv) falhou em $($d.falhas) de 3 consultas" '' 'Remova ou corrija este DNS no DHCP/roteador.' }
   $lento = @($r.internet.dns | Where-Object { $_.ms -gt 150 })
@@ -546,6 +548,26 @@ try {
   if ($pExt.med -eq $null) { $pExt = Measure-Ping '1.1.1.1' 10 }
   Write-Passo 'Testando DNS...'
   $dns = @(Measure-Dns $rede.dns)
+  # correção automática (só no servidor da loja, se ligada no app): DNS falhou -> limpa o cache de DNS do Windows e testa de novo
+  $correcoes = @()
+  $autoArq = Join-Path $DIR 'autofix.txt'
+  $autoOn = -not ((Test-Path $autoArq) -and ((Get-Content $autoArq -Raw).Trim() -eq '0'))
+  if ($Servidor -and $autoOn -and @($dns | Where-Object { $_.falhas -gt 0 }).Count) {
+    $ruins = @($dns | Where-Object { $_.falhas -gt 0 } | ForEach-Object { $_.srv })
+    if ($Teste) { $correcoes += [ordered]@{ tipo = 'dns'; ok = $true; titulo = "DNS $($ruins -join ', ') falhou: limparia o cache de DNS do Windows e testaria de novo"; antes = ''; depois = '' } }
+    else {
+      try { Clear-DnsClientCache -ErrorAction Stop } catch { cmd /c "ipconfig /flushdns >nul 2>nul" }
+      Start-Sleep -Seconds 3
+      $dns2 = @(Measure-Dns $ruins)
+      foreach ($d in $dns2) {
+        $ant = $dns | Where-Object { $_.srv -eq $d.srv } | Select-Object -First 1
+        $ok = ($d.falhas -eq 0)
+        $correcoes += [ordered]@{ tipo = 'dns'; ok = $ok; antes = "$($ant.falhas) de 3 falharam"; depois = "$($d.falhas) de 3 falharam"
+          titulo = $(if ($ok) { "DNS $($d.srv) falhou no 1º teste: limpei o cache de DNS do Windows e o novo teste passou ($($d.ms) ms)" } else { "DNS $($d.srv) continua falhando mesmo após limpar o cache de DNS do Windows: o problema está no DNS, não neste PC" }) }
+        if ($ok) { $dns = @($dns | ForEach-Object { if ($_.srv -eq $d.srv) { $d } else { $_ } }) }
+      }
+    }
+  }
   # no servidor, o teste de download roda no máximo 1 vez a cada 20 h (de madrugada, pelo agendamento das 03:00)
   $marca = Join-Path $DIR 'ultimo-download.txt'
   $fazDown = (-not $Servidor) -or -not (Test-Path $marca) -or ((Get-Date) - (Get-Item $marca).LastWriteTime).TotalHours -ge 20
@@ -568,6 +590,7 @@ try {
     internet = [ordered]@{ gw = $pGw; ext = $pExt; dns = $dns; down = $down }
     faixa = [ordered]@{ rede = $var.faixa; capacidade = $var.capacidade; limitada = $var.limitada }
     aparelhos = @($var.lista)
+    correcoes = @($correcoes)
   }
   Invoke-Analise $res $ativos
   $ordem = @{ alto = 0; medio = 1; info = 2; ok = 3 }
@@ -591,6 +614,8 @@ try {
   if (-not $Teste) {
     Write-Passo 'Enviando para o app...'
     [void](Invoke-Api 'salvarFarejo' $(if ($Servidor) { @($json, $env:COMPUTERNAME) } else { @($json) }))
+    if ($Servidor -and $script:UltimaResp -and $script:UltimaResp.autofix -ne $null) { try { Set-Content (Join-Path $DIR 'autofix.txt') $(if ($script:UltimaResp.autofix) { '1' } else { '0' }) -Encoding ASCII } catch {} }
+    foreach ($c in $correcoes) { Write-Log (($(if ($c.ok) { 'corrigido: ' } else { 'tentativa: ' })) + $c.titulo) }
     $nA = @($res.achados | Where-Object { $_.sev -eq 'alto' }).Count; $nM = @($res.achados | Where-Object { $_.sev -eq 'medio' }).Count
     Write-Log "ok: $lojaNome • $($var.lista.Count) aparelhos • $nA problema(s), $nM atenção • $($res.duracao) s"
     if (-not $Auto) { Write-Host ''; Write-Host '  ✓ Farejada salva no app (menu Farejador).' -ForegroundColor Green }

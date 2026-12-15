@@ -1,22 +1,25 @@
 ﻿<#
   Agente Infravex — saúde do PC (Windows)
   Roda pelo Agendador de Tarefas como SYSTEM, sem janela: ao ligar o PC e uma vez por dia.
-  Só LÊ informações (atualizações pendentes, disco, antivírus, inventário) e envia ao app.
-  Não instala, não altera e não apaga nada no Windows.
+  Lê informações (atualizações pendentes, disco, antivírus, inventário) e envia ao app.
+  Correções automáticas seguras (desligáveis por loja no app): limpa temporários antigos quando o disco
+  do sistema fica com menos de 10% livre, atualiza as assinaturas do Defender e ressincroniza o relógio.
+  Nunca reinicia, nunca instala atualizações do Windows e não mexe em rede, firewall ou outros aparelhos.
 
   Uso:  agente.ps1          (coleta e envia)
-        agente.ps1 -Teste   (coleta e mostra na tela, sem enviar)
+        agente.ps1 -Teste   (coleta e mostra na tela, sem enviar e sem corrigir nada: só simula)
 #>
 param([switch]$Teste)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.0'
+$VERSAO = '1.1'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $DIR = Join-Path $env:ProgramData 'Infravex\Agente'
 $CFG = Join-Path $DIR 'agente.json'
 $LOG = Join-Path $DIR 'agente.log'
+$AUTO = Join-Path $DIR 'autofix.txt'
 if (-not $Teste) { New-Item -ItemType Directory -Force $DIR | Out-Null }
 
 function Write-Log($t) {
@@ -125,6 +128,71 @@ function Get-Firewall {
   return [bool](-not @($p | Where-Object { -not $_.Enabled }).Count)
 }
 
+function Get-Relogio {
+  # diferença (segundos) entre o relógio do PC e time.windows.com; $null se não der para medir (porta 123 bloqueada)
+  $o = Get-Seguro { @(cmd /c "w32tm /stripchart /computer:time.windows.com /samples:2 /dataonly 2>nul") } @()
+  $l = @($o | Where-Object { $_ -match ',\s*([+-]?\d+[.,]\d+)s' }) | Select-Object -Last 1
+  if ($l -and $l -match ',\s*([+-]?\d+[.,]\d+)s') { return [math]::Round([double]($matches[1] -replace ',', '.'), 1) }
+  return $null
+}
+
+function Invoke-Correcoes($dominio, [bool]$simular) {
+  $out = @()
+  # 1) disco do sistema com menos de 10% livre: apaga temporários com mais de 7 dias e downloads antigos do Windows Update
+  $c = Get-Seguro { Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'" }
+  if ($c -and $c.Size -gt 0 -and (100 * $c.FreeSpace / $c.Size) -lt 10) {
+    $antes = [math]::Round(100 * $c.FreeSpace / $c.Size)
+    if ($simular) { $out += [ordered]@{ tipo = 'disco'; titulo = "Disco $($c.DeviceID) com $antes% livre: limparia arquivos temporários antigos"; antes = "$antes% livre"; depois = ''; ok = $true } }
+    else {
+      $pastas = @(@{ p = "$env:SystemRoot\Temp"; d = 7 }, @{ p = "$env:SystemRoot\SoftwareDistribution\Download"; d = 10 })
+      $pastas += @(Get-ChildItem "$env:SystemDrive\Users" -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object { @{ p = (Join-Path $_.FullName 'AppData\Local\Temp'); d = 7 } })
+      foreach ($x in $pastas) {
+        if (Test-Path $x.p) {
+          $lim = (Get-Date).AddDays(-$x.d)
+          Get-ChildItem $x.p -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $lim } | Remove-Item -Force -ErrorAction SilentlyContinue
+        }
+      }
+      $c2 = Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='$($env:SystemDrive)'"
+      $lib = [math]::Round(($c2.FreeSpace - $c.FreeSpace) / 1GB, 1); $depois = [math]::Round(100 * $c2.FreeSpace / $c2.Size)
+      $out += [ordered]@{ tipo = 'disco'; antes = "$antes% livre"; depois = "$depois% livre"; ok = ($lib -ge 0.1)
+        titulo = $(if ($lib -ge 0.1) { "Disco $($c.DeviceID) quase cheio: apaguei temporários antigos e liberei $lib GB ($antes% → $depois% livre)" } else { "Disco $($c.DeviceID) quase cheio ($antes% livre): não havia temporários antigos para apagar, precisa de limpeza manual" }) }
+    }
+  }
+  # 2) assinaturas do Microsoft Defender com mais de 3 dias (só quando o Defender é o antivírus em uso)
+  $mp = Get-Seguro { Get-MpComputerStatus }
+  if ($mp -and $mp.AMRunningMode -notmatch 'Passive|Not running' -and $mp.AntivirusEnabled -and $mp.AntivirusSignatureLastUpdated -and
+      ((Get-Date) - [datetime]$mp.AntivirusSignatureLastUpdated).TotalDays -gt 3) {
+    $antes = ([datetime]$mp.AntivirusSignatureLastUpdated).ToString('dd/MM')
+    if ($simular) { $out += [ordered]@{ tipo = 'av'; titulo = "Assinaturas do Defender de $antes`: atualizaria"; antes = $antes; depois = ''; ok = $true } }
+    else {
+      $job = Start-Job -ScriptBlock { Update-MpSignature -ErrorAction Stop }
+      [void](Wait-Job $job -Timeout 300); Remove-Job $job -Force -ErrorAction SilentlyContinue
+      $mp2 = Get-Seguro { Get-MpComputerStatus }
+      $ok = [bool]($mp2 -and $mp2.AntivirusSignatureLastUpdated -and ([datetime]$mp2.AntivirusSignatureLastUpdated) -gt ([datetime]$mp.AntivirusSignatureLastUpdated))
+      $out += [ordered]@{ tipo = 'av'; antes = $antes; depois = $(if ($ok) { ([datetime]$mp2.AntivirusSignatureLastUpdated).ToString('dd/MM') } else { '' }); ok = $ok
+        titulo = $(if ($ok) { "Assinaturas do Defender estavam de $antes`: atualizei" } else { "Assinaturas do Defender de $antes`: tentei atualizar, mas não consegui (verifique a internet ou o Windows Update)" }) }
+    }
+  }
+  # 3) relógio com 1 minuto ou mais de diferença: força a sincronização (não muda a configuração de hora do Windows)
+  $off = Get-Relogio
+  $script:Relogio = $off
+  if ($off -ne $null -and [math]::Abs($off) -ge 60) {
+    $sent = if ($off -lt 0) { 'adiantado' } else { 'atrasado' }
+    $txt = "Relógio $([math]::Round([math]::Abs($off))) s $sent"
+    if ($simular) { $out += [ordered]@{ tipo = 'hora'; titulo = "$txt`: sincronizaria a hora"; antes = "$off s"; depois = ''; ok = $true } }
+    else {
+      Get-Seguro { Start-Service w32time -ErrorAction Stop } | Out-Null
+      Get-Seguro { cmd /c "w32tm /resync /force >nul 2>nul" } | Out-Null
+      Start-Sleep -Seconds 3
+      $off2 = Get-Relogio; $script:Relogio = $off2
+      $ok = ($off2 -ne $null -and [math]::Abs($off2) -lt 60)
+      $out += [ordered]@{ tipo = 'hora'; antes = "$off s"; depois = $(if ($off2 -ne $null) { "$off2 s" } else { '' }); ok = $ok
+        titulo = $(if ($ok) { "$txt`: sincronizei a hora" } elseif ($dominio) { "$txt`: o PC segue a hora do servidor do domínio ($dominio), que também está errada; acerte a hora no servidor" } else { "$txt`: tentei sincronizar, mas não consegui (porta 123/UDP bloqueada?)" }) }
+    }
+  }
+  return ,$out
+}
+
 # ---------------- execução ----------------
 try {
   if (-not $Teste) {
@@ -134,6 +202,11 @@ try {
     $chave = [Text.Encoding]::UTF8.GetString([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($c.chave), $null, 'LocalMachine'))
   }
   $t0 = Get-Date
+  $auto = -not ((Test-Path $AUTO) -and ((Get-Content $AUTO -Raw).Trim() -eq '0'))
+  $dom = Get-Seguro { $cs = Get-CimInstance Win32_ComputerSystem; if ($cs.PartOfDomain) { [string]$cs.Domain } else { '' } } ''
+  $script:Relogio = $null
+  $correcoes = @(if ($auto) { Invoke-Correcoes $dom ([bool]$Teste) } else { $script:Relogio = Get-Relogio })
+  $correcoes = @($correcoes | Where-Object { $_ -is [System.Collections.IDictionary] })
   $inv = Get-Inventario
   $dados = [ordered]@{ v = $VERSAO; em = Get-Iso (Get-Date) }
   foreach ($k in $inv.Keys) { $dados[$k] = $inv[$k] }
@@ -141,6 +214,10 @@ try {
   $dados.reiniciar = Get-Reiniciar
   $dados.av = Get-Antivirus $inv.servidor
   $dados.firewall = Get-Firewall
+  $dados.relogio = $script:Relogio
+  $dados.autofix = $auto
+  $dados.correcoes = @($correcoes)
+  foreach ($x in $correcoes) { Write-Log (($(if ($x.ok) { 'corrigido: ' } else { 'tentativa: ' })) + $x.titulo) }
   $dados.seg = [int]((Get-Date) - $t0).TotalSeconds
   $json = $dados | ConvertTo-Json -Depth 6 -Compress
   if ($Teste) { $dados | ConvertTo-Json -Depth 6; return }
@@ -149,6 +226,7 @@ try {
   $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
   if ($j.erro -eq 'chave') { throw 'Chave do agente recusada (trocada ou revogada no app). Rode o instalador do agente de novo.' }
   if ($j.erro) { throw "App: $($j.erro)" }
+  try { if ($j.autofix -ne $null) { Set-Content $AUTO $(if ($j.autofix) { '1' } else { '0' }) -Encoding ASCII } } catch {}
   Write-Log ("ok: {0} updates pendentes, antivírus {1}, {2} s" -f $dados.updates.pend, $(if ($dados.av.ativo) { 'ativo' } else { 'DESATIVADO' }), $dados.seg)
 } catch {
   Write-Log ("ERRO (linha {0}): {1}" -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
