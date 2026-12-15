@@ -14,18 +14,22 @@
   Unblock-File $ps1
   $ws = New-Object -ComObject WScript.Shell
   $locais = @([Environment]::GetFolderPath('Desktop'), (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'))
+  $atalhos = @(@('Farejador Infravex', '', 'Farejador de rede Infravex'), @('Validar Wi-Fi Infravex', ' -Validar', 'Mede o Wi-Fi nos pontos de um Projeto Wi-Fi do app'))
   foreach ($p in $locais) {
-    $l = $ws.CreateShortcut((Join-Path $p 'Farejador Infravex.lnk'))
-    $l.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $l.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$ps1`""
-    $l.WorkingDirectory = $dir
-    $l.Description = 'Farejador de rede Infravex'
-    if (Test-Path $ico) { $l.IconLocation = "$ico,0" }
-    $l.Save()
+    foreach ($a in $atalhos) {
+      $l = $ws.CreateShortcut((Join-Path $p "$($a[0]).lnk"))
+      $l.TargetPath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+      $l.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$ps1`"$($a[1])"
+      $l.WorkingDirectory = $dir
+      $l.Description = $a[2]
+      if (Test-Path $ico) { $l.IconLocation = "$ico,0" }
+      $l.Save()
+    }
   }
   Write-Host ''
   Write-Host '  Farejador Infravex instalado.' -ForegroundColor Green
   Write-Host '  Use o atalho "Farejador Infravex" na area de trabalho ou no menu Iniciar.'
+  Write-Host '  Para validar um Projeto Wi-Fi na visita: atalho "Validar Wi-Fi Infravex".'
   Write-Host '  Na primeira vez ele pede a chave do app (Configuracoes > App no celular).'
   Write-Host ''
 }
