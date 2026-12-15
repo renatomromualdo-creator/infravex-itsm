@@ -260,6 +260,17 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
 .rpt.rch .sol{color:#334155;margin-top:3px;padding-left:8px;border-left:2px solid #bfdbfe}
 .rpt.rch .cats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11px;margin-top:8px}
 .rpt.rch .cats b{color:var(--brand)}
+.wf-wrap{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:14px;align-items:start}
+.wf-form{padding:14px 16px;max-height:calc(100vh - 150px);overflow:auto;position:sticky;top:12px}
+.wf-h{font-size:13px;margin:14px 0 6px;color:var(--brand-d,#0b4fa8)}.wf-form .wf-h:first-child{margin-top:0}
+.wf-amb{display:grid;grid-template-columns:56px 10px 56px 1fr auto 30px;gap:4px;align-items:center;margin:8px 0;padding-top:8px;border-top:1px solid var(--line,#e6eaf2)}.wf-amb.pl{grid-template-columns:1fr auto 30px}.wf-amb input[data-k=nome]{grid-column:1/-1;font-weight:600}
+.wf-amb input,.wf-amb select{padding:5px 6px;font-size:12.5px}.wf-amb .chk{font-size:11.5px;gap:3px}
+.wf-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+.wf-hint{font-size:12.5px;color:#475569;margin:0 0 6px;min-height:18px}
+.wf-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:11.5px;color:#475569;margin-top:6px}.wf-leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.wf-kp{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}.wf-kp div{background:#f4f6fb;border-radius:10px;padding:8px;text-align:center}.wf-kp b{display:block;font-size:19px;color:var(--brand,#027CFF)}.wf-kp span{font-size:11px;color:#64748b}
+.wf-svg{border:1px solid var(--line,#e6eaf2);border-radius:10px}
+@media (max-width:980px){.wf-wrap{grid-template-columns:1fr}.wf-form{position:static;max-height:none}.wf-kp{grid-template-columns:repeat(3,1fr)}}
 .rch-doc+.rch-doc{margin-top:24px}
 
 @media print{
@@ -363,6 +374,7 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
     <a data-v="ativos"><svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>Equipamentos</a>
     <div class="nav-sec">Monitoramento</div>
     <a data-v="farejador"><svg viewBox="0 0 24 24"><path d="M1.5 9a15 15 0 0 1 21 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0"/><circle cx="12" cy="19.5" r="1"/></svg>Farejador de rede</a>
+    <a data-v="projetos"><svg viewBox="0 0 24 24"><path d="M12 20.5l-9-12a13 13 0 0 1 18 0z"/><path d="M8.2 14.5h7.6"/><circle cx="12" cy="20" r=".6"/></svg>Projeto Wi-Fi</a>
     <div class="nav-sec">Sistema</div>
     <a data-v="config"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg>Configurações</a>
     <div class="side-ft">Infravex Tecnologia</div>
@@ -1849,6 +1861,354 @@ function orcamentoPDF(o){
   </div>`;
 }
 let OEDIT=null;
+/* ================== PROJETO WI-FI (dimensionamento de antenas, rack e cabos) ==================
+   Coordenadas sempre em metros. Com planta: a imagem ocupa planta.wm x planta.hm metros (escala calibrável).
+   Sem planta: os ambientes digitados são arrumados lado a lado num croqui automático.
+   Modelo de sinal (estimativa): 5 GHz, 17 dBm, perda 46,4 + 33.log10(d) + paredes; alvo -67 dBm. */
+const WF_PAREDES={aberto:['Sem parede / aberto',0],vidro:['Vidro / divisória',3],drywall:['Drywall',5],alvenaria:['Alvenaria (tijolo)',10],concreto:['Concreto / laje',15],metal:['Câmara fria / metal',25]};
+const WF_ALVO=-67,WF_TX=17,WF_CLI_AP=30;
+const WF_C5=[36,149,44,157,40,153,48,161],WF_C24=[1,6,11];
+let WFP=null,WFT='mover',WFSEL=null,WFTMP=null,_wfHeatT=0;
+function wfNovo(){return {id:null,nome:'',lojaId:'',avulso:'',data:hojeISO(),pe:3,sobra:3,existentes:0,rackNovo:false,wifiCli:true,
+  usu:{maq:2,pdv:1,tab:0,cam:0,func:4,cli:15},planta:null,
+  amb:[{id:uid(),nome:'Salão',c:12,l:8,par:'alvenaria',ext:false},{id:uid(),nome:'Cozinha',c:6,l:5,par:'alvenaria',ext:false},{id:uid(),nome:'Estoque',c:4,l:3,par:'alvenaria',ext:false}],
+  aps:[],rack:null,rotas:{},obs:''}}
+const wfNomeCli=p=>p.lojaId?lojaNome(p.lojaId):(p.avulso||'Cliente avulso');
+/* ---------- geometria ---------- */
+function wfLayout(p){ // sem planta: arruma os ambientes em linhas
+  if(p.planta)return;
+  const tot=p.amb.reduce((s,a)=>s+(+a.c||0)*(+a.l||0),0);
+  const maxW=Math.max(Math.sqrt(tot)*1.5,...p.amb.map(a=>+a.c||1));
+  let x=0,y=0,lin=0;
+  p.amb.forEach(a=>{const w=Math.max(1,+a.c||1),hh=Math.max(1,+a.l||1);if(x>0&&x+w>maxW+0.01){x=0;y+=lin;lin=0}a.x=x;a.y=y;a.w=w;a.h=hh;x+=w;lin=Math.max(lin,hh)});
+}
+function wfDim(p){
+  if(p.planta)return {W:p.planta.wm,H:p.planta.hm};
+  let W=1,H=1;p.amb.forEach(a=>{W=Math.max(W,a.x+a.w);H=Math.max(H,a.y+a.h)});return {W,H};
+}
+const wfAmbEm=(p,x,y)=>{for(const a of p.amb)if(x>=a.x&&x<=a.x+a.w&&y>=a.y&&y<=a.y+a.h)return a;return null};
+function wfSinal(p,ax,ay,x,y){
+  const dx=x-ax,dy=y-ay,d=Math.max(1,Math.hypot(dx,dy));
+  let perda=0,ant=wfAmbEm(p,ax,ay);
+  const n=Math.ceil(Math.hypot(dx,dy)/0.4);
+  for(let i=1;i<=n;i++){const a=wfAmbEm(p,ax+dx*i/n,ay+dy*i/n);if(a!==ant){perda+=Math.max(ant?WF_PAREDES[ant.par][1]:0,a?WF_PAREDES[a.par][1]:0);ant=a}}
+  return WF_TX-46.4-33*Math.log10(d)-Math.min(perda,60);
+}
+const wfMelhor=(p,x,y)=>p.aps.reduce((m,a)=>Math.max(m,wfSinal(p,a.x,a.y,x,y)),-120);
+function wfAmostras(p,passo){
+  const r=[];p.amb.forEach(a=>{const s=passo||Math.max(1,Math.sqrt(a.w*a.h/60));for(let x=a.x+s/2;x<a.x+a.w;x+=s)for(let y=a.y+s/2;y<a.y+a.h;y+=s)r.push({x,y,a})});return r;
+}
+function wfAparelhos(p){const u=p.usu||{};return (+u.maq||0)+(+u.pdv||0)+(+u.tab||0)+(+u.cam||0)+Math.ceil((+u.func||0)*1.5)+(p.wifiCli?(+u.cli||0):0)}
+/* ---------- posiciona as antenas (mantém as que você arrastou) ---------- */
+function wfAuto(p){
+  p.aps=p.aps.filter(a=>a.fixo);
+  const am=wfAmostras(p);if(!am.length)return;
+  const cand=[];p.amb.forEach(a=>{const s=Math.max(2,Math.sqrt(a.w*a.h/16));for(let x=a.x+s/2;x<a.x+a.w;x+=s)for(let y=a.y+s/2;y<a.y+a.h;y+=s)cand.push({x,y});cand.push({x:a.x+a.w/2,y:a.y+a.h/2})});
+  const cob=am.map(s=>p.aps.some(a=>wfSinal(p,a.x,a.y,s.x,s.y)>=WF_ALVO));
+  const M=cand.map(c=>am.map(s=>wfSinal(p,c.x,c.y,s.x,s.y)>=WF_ALVO));
+  const falta=()=>cob.filter(v=>!v).length;
+  for(let g=0;g<30&&falta()>am.length*0.03;g++){
+    let mi=-1,mv=0;M.forEach((row,i)=>{let v=0;row.forEach((ok,j)=>{if(ok&&!cob[j])v++});if(v>mv){mv=v;mi=i}});
+    if(mi<0)break;const c=cand[mi];p.aps.push({id:uid(),x:c.x,y:c.y});M[mi].forEach((ok,j)=>{if(ok)cob[j]=true});
+  }
+  const cap=Math.ceil(wfAparelhos(p)/WF_CLI_AP);
+  while(p.aps.length<cap&&cand.length){
+    let mi=0,md=-1;cand.forEach((c,i)=>{const d=Math.min(...p.aps.map(a=>Math.hypot(a.x-c.x,a.y-c.y)),999);if(d>md){md=d;mi=i}});
+    p.aps.push({id:uid(),x:cand[mi].x,y:cand[mi].y});
+  }
+  if(!p.aps.length){const a=p.amb[0];p.aps.push({id:uid(),x:a.x+a.w/2,y:a.y+a.h/2})}
+  const ids=new Set(p.aps.map(a=>a.id));Object.keys(p.rotas||{}).forEach(k=>{if(!ids.has(k))delete p.rotas[k]});
+}
+function wfCanais(p){
+  const n=p.aps.length,viz=(i,j)=>wfSinal(p,p.aps[i].x,p.aps[i].y,p.aps[j].x,p.aps[j].y);
+  p.aps.forEach((a,i)=>{
+    const esc=(lista,campo)=>{let best=lista[0],bc=1e9;lista.forEach(c=>{let custo=0;for(let j=0;j<i;j++)if(p.aps[j][campo]===c){const s=viz(i,j);if(s>-85)custo+=s+100}if(custo<bc){bc=custo;best=c}});return best};
+    a.c5=esc(WF_C5,'c5');a.c24=esc(WF_C24,'c24');a.so5=false;
+  });
+  if(n>3)p.aps.forEach((a,i)=>{for(let j=0;j<i;j++){const b=p.aps[j];if(!b.so5&&b.c24===a.c24&&viz(i,j)>-70){a.so5=true;break}}});
+}
+function wfResultado(p){
+  const am=wfAmostras(p),por={};
+  am.forEach(s=>{const k=s.a.id;por[k]=por[k]||{a:s.a,n:0,ok:0,min:0};por[k].n++;const v=wfMelhor(p,s.x,s.y);if(v>=WF_ALVO)por[k].ok++;por[k].min=Math.min(por[k].min,v)});
+  const tot=am.length,ok=Object.values(por).reduce((s,r)=>s+r.ok,0);
+  return {cob:tot?Math.round(100*ok/tot):0,amb:p.amb.map(a=>{const r=por[a.id]||{n:0,ok:0,min:-120};return {a,pct:r.n?Math.round(100*r.ok/r.n):0,min:Math.round(r.min)}}),
+    area:Math.round(p.amb.reduce((s,a)=>s+a.w*a.h,0)),dev:wfAparelhos(p),cap:Math.ceil(wfAparelhos(p)/WF_CLI_AP)};
+}
+/* ---------- cabos: rack -> pontos de passagem -> antena, sempre em ângulo reto ---------- */
+function wfRota(p,ap){
+  if(!p.rack)return null;
+  const pts=[[p.rack.x,p.rack.y],...((p.rotas||{})[ap.id]||[]),[ap.x,ap.y]],path=[pts[0]];let hz=0;
+  for(let i=1;i<pts.length;i++){const [x1,y1]=pts[i-1],[x2,y2]=pts[i];path.push([x2,y1],[x2,y2]);hz+=Math.abs(x2-x1)+Math.abs(y2-y1)}
+  const vert=(+p.pe||3)+0.3,sob=2*(+p.sobra||0);
+  return {path,hz,vert,sob,m:Math.ceil(hz+vert+sob)};
+}
+function wfMaterial(p){
+  const n=p.aps.length,cabos=p.aps.map(a=>wfRota(p,a)),temRack=!!p.rack;
+  const tot=cabos.reduce((s,c)=>s+(c?c.m:0),0),hz=cabos.reduce((s,c)=>s+(c?c.hz:0),0);
+  const ext=p.aps.filter(a=>{const r=wfAmbEm(p,a.x,a.y);return r&&r.ext}).length;
+  const portas=n+(+p.existentes||0),comRes=Math.ceil(portas*1.2);
+  const sw=[8,16,24,48].find(x=>x>=comRes)||48,pp=[12,24,48].find(x=>x>=portas)||48;
+  const L=[];
+  if(n-ext)L.push({desc:'Access point Wi-Fi 6 de teto (PoE)',tipo:'Equipamento',qtd:n-ext});
+  if(ext)L.push({desc:'Access point Wi-Fi 6 externo (PoE)',tipo:'Equipamento',qtd:ext});
+  L.push({desc:`Switch PoE+ ${sw} portas (${n} antena${n>1?'s':''} + ${+p.existentes||0} ponto(s) existente(s), ~${n*15} W PoE)`,tipo:'Equipamento',qtd:1});
+  if(temRack){
+    const cx=tot<=150?'Cabo de rede Cat6 — meia caixa (~150 m)':'Cabo de rede Cat6 — caixa 305 m';
+    L.push({desc:`${cx} (total estimado ${tot} m)`,tipo:'Equipamento',qtd:tot<=150?1:Math.ceil(tot/305)});
+    L.push({desc:`Patch panel Cat6 ${pp} portas`,tipo:'Equipamento',qtd:1});
+    L.push({desc:'Patch cord Cat6 1,5 m',tipo:'Equipamento',qtd:2*n});
+    L.push({desc:'Keystone / tomada RJ45 Cat6 (ponto da antena)',tipo:'Equipamento',qtd:n});
+    L.push({desc:'Caixa de sobrepor / ponto de teto',tipo:'Equipamento',qtd:n});
+    L.push({desc:'Canaleta ou eletroduto (m)',tipo:'Equipamento',qtd:Math.ceil(hz*1.1)});
+  }
+  if(p.rackNovo)L.push({desc:'Rack de parede 8U com organizador e régua de tomadas',tipo:'Equipamento',qtd:1});
+  L.push({desc:'Lançamento de cabo e montagem de ponto de rede',tipo:'Serviço',qtd:n});
+  L.push({desc:'Instalação e configuração das antenas (canais, potência, redes'+(p.wifiCli?' interna e de clientes)':')'),tipo:'Serviço',qtd:n});
+  return {L,tot,hz,cabos,sw,pp};
+}
+/* ---------- desenho (SVG em metros) ---------- */
+function wfSvg(p,opt){
+  opt=opt||{};const {W,H}=wfDim(p),u=Math.max(W,H)/60,f=v=>+v.toFixed(2);
+  const rot=p.rack?p.aps.map((a,i)=>{const r=wfRota(p,a);return `<polyline points="${r.path.map(q=>f(q[0])+','+f(q[1])).join(' ')}" fill="none" stroke="#7c3aed" stroke-width="${f(u*0.25)}" stroke-dasharray="${f(u*0.6)} ${f(u*0.35)}" opacity=".85"/>`}).join(''):'';
+  const wp=opt.edit&&WFSEL&&p.rotas[WFSEL]?p.rotas[WFSEL].map(q=>`<circle cx="${f(q[0])}" cy="${f(q[1])}" r="${f(u*0.35)}" fill="#7c3aed"/>`).join(''):'';
+  return `<svg class="wf-svg" id="${opt.id||''}" viewBox="${f(-u*2)} ${f(-u*2)} ${f(W+u*4)} ${f(H+u*4)}" xmlns="http://www.w3.org/2000/svg" style="width:100%;${opt.alt?'max-height:'+opt.alt:''};display:block;background:#fff;touch-action:none">
+   ${p.planta?`<image href="${p.planta.src}" x="0" y="0" width="${f(W)}" height="${f(H)}" preserveAspectRatio="none" opacity="${opt.heat===false?1:0.85}"/>`:''}
+   <image class="wf-heat" href="${opt.heatSrc||''}" x="0" y="0" width="${f(W)}" height="${f(H)}" preserveAspectRatio="none" opacity=".55" style="image-rendering:auto"/>
+   ${p.amb.map(a=>`<g><rect x="${f(a.x)}" y="${f(a.y)}" width="${f(a.w)}" height="${f(a.h)}" fill="${p.planta?'none':'rgba(255,255,255,.15)'}" stroke="${a.par==='metal'?'#475569':'#0f172a'}" stroke-width="${f(u*(a.par==='aberto'?0.15:a.par==='concreto'||a.par==='metal'?0.55:0.35))}" ${a.par==='aberto'||a.par==='vidro'?`stroke-dasharray="${f(u)} ${f(u*0.6)}"`:''}/><text x="${f(a.x+u*0.6)}" y="${f(a.y+u*2.2)}" font-size="${f(u*1.8)}" font-weight="700" fill="#0f172a" style="paint-order:stroke" stroke="#fff" stroke-width="${f(u*0.4)}">${h(a.nome)}${p.planta?'':` (${String(+a.w).replace('.',',')}×${String(+a.h).replace('.',',')} m)`}</text></g>`).join('')}
+   ${rot}${wp}
+   ${p.rack?`<g><rect x="${f(p.rack.x-u*1.1)}" y="${f(p.rack.y-u*1.1)}" width="${f(u*2.2)}" height="${f(u*2.2)}" rx="${f(u*0.3)}" fill="#7c3aed" stroke="#fff" stroke-width="${f(u*0.25)}"/><text x="${f(p.rack.x)}" y="${f(p.rack.y+u*0.55)}" text-anchor="middle" font-size="${f(u*1.4)}" font-weight="800" fill="#fff">R</text></g>`:''}
+   ${p.aps.map((a,i)=>`<g data-ap="${a.id}" style="cursor:${opt.edit?'grab':'default'}"><circle cx="${f(a.x)}" cy="${f(a.y)}" r="${f(u*1.7)}" fill="${WFSEL===a.id&&opt.edit?'#f59e0b':'#027CFF'}" stroke="#fff" stroke-width="${f(u*0.3)}"/><text x="${f(a.x)}" y="${f(a.y+u*0.65)}" text-anchor="middle" font-size="${f(u*1.8)}" font-weight="800" fill="#fff" style="pointer-events:none">${i+1}</text></g>`).join('')}
+   ${WFTMP&&opt.edit?WFTMP:''}
+  </svg>`;
+}
+function wfHeat(p){
+  const {W,H}=wfDim(p),cel=Math.max(0.25,Math.max(W,H)/120),nx=Math.ceil(W/cel),ny=Math.ceil(H/cel);
+  const cv=document.createElement('canvas');cv.width=nx;cv.height=ny;const g=cv.getContext('2d'),img=g.createImageData(nx,ny);
+  const cor=v=>v>=-60?[22,163,74]:v>=-67?[132,204,22]:v>=-72?[250,204,21]:v>=-77?[249,115,22]:[220,38,38];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){const x=(i+0.5)*cel,y=(j+0.5)*cel,dentro=wfAmbEm(p,x,y),k=4*(j*nx+i);
+    if(!dentro||!p.aps.length){img.data[k+3]=0;continue}
+    const c=cor(wfMelhor(p,x,y));img.data[k]=c[0];img.data[k+1]=c[1];img.data[k+2]=c[2];img.data[k+3]=200}
+  g.putImageData(img,0,0);
+  const big=document.createElement('canvas'),esc=Math.min(8,Math.ceil(800/nx));big.width=nx*esc;big.height=ny*esc;const g2=big.getContext('2d');g2.imageSmoothingEnabled=true;g2.drawImage(cv,0,0,big.width,big.height);
+  return big.toDataURL('image/png');
+}
+/* ---------- telas ---------- */
+VIEWS.projetos=(arg)=>{
+  S.projetos=S.projetos||[];
+  if(arg==='novo'){WFP=wfNovo();WFP.lojaId=lojasOp()[0]?lojasOp()[0].id:'';WFSEL=null;WFT='mover';wfLayout(WFP);wfAuto(WFP);wfCanais(WFP);return wfEditor()}
+  if(arg){const o=S.projetos.find(x=>x.id===arg);if(o){WFP=JSON.parse(JSON.stringify(o));WFSEL=null;WFT='mover';return wfEditor()}}
+  WFP=null;
+  const list=[...S.projetos].sort((a,b)=>(b.data||'').localeCompare(a.data||''));
+  $('#main').innerHTML=`<div class="pg-hd"><div><h1 class="page">Projeto Wi-Fi</h1><p class="sub">Quantas antenas, onde colocar, rack, cabos e material — com ou sem planta baixa</p></div><button class="btn primary" onclick="go('projetos','novo')">+ Novo projeto</button></div>
+  <div class="card" style="padding:4px 8px">${list.length?`<table class="resp"><tr><th>Data</th><th>Cliente</th><th>Projeto</th><th>Antenas</th><th>Cabo</th><th></th></tr>
+  ${list.map(p=>`<tr><td>${fmtD(p.data)}</td><td class="full">${h(wfNomeCli(p))}</td><td class="full muted">${h(p.nome||'')}${p.planta?' • com planta':''}</td><td><b>${p.aps.length}</b></td><td>${p.rack?wfMaterial(p).tot+' m':'—'}</td><td class="right full" style="white-space:nowrap"><button class="btn sm primary" onclick="go('projetos','${p.id}')">Abrir</button> <button class="btn sm" data-dup="${p.id}">Duplicar</button></td></tr>`).join('')}</table>`:'<div class="empty">Nenhum projeto ainda. Clique em "+ Novo projeto".</div>'}</div>`;
+  $('#main').querySelectorAll('[data-dup]').forEach(b=>b.onclick=()=>{const o=S.projetos.find(x=>x.id===b.dataset.dup);WFP=Object.assign(JSON.parse(JSON.stringify(o)),{id:null,data:hojeISO(),nome:(o.nome||'')+' (cópia)'});WFSEL=null;wfEditor();toast('Cópia criada. Ajuste e salve.')});
+};
+function wfEditor(){
+  const p=WFP,ferr=(t,ic,lab,dica)=>`<button class="btn sm wf-t ${WFT===t?'primary':''}" data-t="${t}" title="${dica}">${ic} ${lab}</button>`;
+  const num=(k,lab,extra)=>`<div><label>${lab}</label><input type="number" min="0" step="any" data-u="${k}" value="${h(p.usu[k])}" ${extra||''}></div>`;
+  $('#main').innerHTML=`<div class="pg-hd"><div><h1 class="page">${p.id?'Projeto Wi-Fi':'Novo projeto Wi-Fi'}</h1><p class="sub">${h(wfNomeCli(p))}${p.nome?' • '+h(p.nome):''}</p></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" onclick="go('projetos')">← Voltar</button>${p.id?'<button class="btn danger" id="wf-del">Excluir</button>':''}<button class="btn" id="wf-orc">Gerar orçamento</button><button class="btn" id="wf-pdf">PDF do projeto</button><button class="btn primary" id="wf-save">Salvar</button></div></div>
+  <div class="wf-wrap">
+   <div class="card wf-form">
+    <h3 class="wf-h">Cliente</h3>
+    <label>Loja</label><select id="wf-loja"><option value="">Possível cliente / avulso</option>${lojaOptions(p.lojaId)}</select>
+    <div id="wf-avw" style="display:${p.lojaId?'none':'block'}"><label>Nome do cliente</label><input id="wf-av" value="${h(p.avulso)}" placeholder="Ex.: Padaria Bom Pão — Mooca"></div>
+    <label>Nome do projeto</label><input id="wf-nome" value="${h(p.nome)}" placeholder="Ex.: Wi-Fi do salão e cozinha">
+    <h3 class="wf-h">Planta baixa <span class="muted" style="font-weight:400">(opcional)</span></h3>
+    <div id="wf-pl"></div>
+    <h3 class="wf-h">Ambientes</h3>
+    <div id="wf-amb"></div>
+    <h3 class="wf-h">Quem usa o Wi-Fi ao mesmo tempo</h3>
+    <div class="grid g2">${num('maq','Maquininhas de cartão')}${num('pdv','PDVs / computadores')}${num('tab','Tablets de pedido')}${num('cam','Câmeras Wi-Fi')}${num('func','Funcionários (celular)')}${num('cli','Clientes ao mesmo tempo')}</div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="wf-wcli" ${p.wifiCli?'checked':''}> Wi-Fi para clientes (rede de visitantes separada)</label>
+    <h3 class="wf-h">Rack e cabos</h3>
+    <div class="grid g2"><div><label>Pé-direito (m)</label><input type="number" min="2" step="0.1" id="wf-pe" value="${h(p.pe)}"></div><div><label>Sobra por ponta (m)</label><input type="number" min="0" step="0.5" id="wf-sob" value="${h(p.sobra)}"></div>
+    <div><label>Pontos de rede já existentes no switch</label><input type="number" min="0" step="1" id="wf-exi" value="${h(p.existentes)}"></div><div style="display:flex;align-items:flex-end"><label class="chk"><input type="checkbox" id="wf-rn" ${p.rackNovo?'checked':''}> Rack novo</label></div></div>
+    <label>Observações</label><textarea id="wf-obs" placeholder="Ex.: forro de gesso no salão; cozinha sem forro">${h(p.obs)}</textarea>
+   </div>
+   <div>
+    <div class="card" style="padding:10px">
+     <div class="wf-tools">${ferr('mover','✋','Mover','Arraste as antenas (números) e o rack')}${p.planta?ferr('amb','▭','Ambiente','Arraste na planta para desenhar um ambiente')+ferr('escala','📏','Escala','Clique nas duas pontas de uma parede e informe os metros'):''}${ferr('ap','📡','Antena','Clique para adicionar uma antena')}${ferr('rack','🗄','Rack','Clique onde fica o rack')}${ferr('rota','〰','Trajeto','Selecione uma antena e clique nos pontos por onde o cabo passa')}
+      <div class="spacer"></div><button class="btn sm" id="wf-auto" title="Recalcula as antenas que você não arrastou">↻ Recalcular antenas</button></div>
+     <div class="wf-hint" id="wf-hint"></div>
+     <div id="wf-cv"></div>
+     <div class="wf-leg"><span><i style="background:#16a34a"></i>ótimo</span><span><i style="background:#84cc16"></i>bom</span><span><i style="background:#facc15"></i>regular</span><span><i style="background:#f97316"></i>fraco</span><span><i style="background:#dc2626"></i>sem sinal útil</span><span><i style="background:#7c3aed"></i>rack / cabo</span></div>
+    </div>
+    <div class="card" id="wf-res" style="margin-top:12px"></div>
+   </div>
+  </div>`;
+  $('#wf-loja').onchange=e=>{p.lojaId=e.target.value;$('#wf-avw').style.display=p.lojaId?'none':'block'};
+  $('#wf-av').oninput=e=>p.avulso=e.target.value;$('#wf-nome').oninput=e=>p.nome=e.target.value;$('#wf-obs').oninput=e=>p.obs=e.target.value;
+  $('#main').querySelectorAll('[data-u]').forEach(el=>el.oninput=()=>{p.usu[el.dataset.u]=+el.value||0;wfAtualizaD()});
+  $('#wf-wcli').onchange=e=>{p.wifiCli=e.target.checked;wfAtualiza(true)};
+  [['wf-pe','pe'],['wf-sob','sobra'],['wf-exi','existentes']].forEach(([i,k])=>$('#'+i).oninput=e=>{p[k]=+e.target.value||0;wfAtualiza()});
+  $('#wf-rn').onchange=e=>{p.rackNovo=e.target.checked;wfAtualiza()};
+  $('#main').querySelectorAll('.wf-t').forEach(b=>b.onclick=()=>{WFT=b.dataset.t;WFTMP=null;$('#main').querySelectorAll('.wf-t').forEach(x=>x.classList.toggle('primary',x===b));wfDica();wfDesenha()});
+  $('#wf-auto').onclick=()=>{if(p.aps.some(a=>a.fixo)&&!confirm('Recalcular também as antenas que você posicionou à mão?\n\nOK = recalcular todas • Cancelar = manter as suas e recalcular só as outras'))wfAuto(p);else{p.aps.forEach(a=>a.fixo=false);wfAuto(p)}wfCanais(p);WFSEL=null;wfAtualiza()};
+  $('#wf-save').onclick=wfSalvar;
+  $('#wf-orc').onclick=()=>{wfSalvar();wfOrc(p)};
+  $('#wf-pdf').onclick=()=>{wfSalvar();wfPdf(p)};
+  if(p.id)$('#wf-del').onclick=()=>{if(confirm('Excluir este projeto Wi-Fi?')){S.projetos=S.projetos.filter(x=>x.id!==p.id);save();go('projetos')}};
+  wfPlantaUI();wfAmbUI();wfDica();wfAtualiza();
+}
+function wfSalvar(){
+  const p=WFP;if(!p.lojaId&&!p.avulso.trim()){alert('Escolha a loja ou informe o nome do cliente.');return false}
+  S.projetos=S.projetos||[];if(!p.id)p.id=uid();const cp=JSON.parse(JSON.stringify(p));delete cp._heat;const i=S.projetos.findIndex(x=>x.id===p.id);S.projetos[i<0?S.projetos.length:i]=cp;
+  save();toast('Projeto salvo');return true;
+}
+function wfDica(){
+  const t={mover:'Arraste as antenas e o rack. Clique numa antena para selecioná-la.',amb:'Arraste sobre a planta para desenhar um ambiente (salão, cozinha...). Depois ajuste nome e parede na lista à esquerda.',
+    escala:'Clique nas duas pontas de uma parede cuja medida você sabe.',ap:'Clique onde quer uma antena (ela fica fixa: o recálculo não mexe nela).',rack:'Clique onde fica (ou vai ficar) o rack.',
+    rota:WFSEL?'Clique nos pontos por onde o cabo da antena selecionada passa (ex.: eletrocalha do corredor).':'Primeiro clique numa antena para selecioná-la.'}[WFT];
+  const e=$('#wf-hint');if(e)e.innerHTML=h(t)+(WFSEL?` <span style="white-space:nowrap">• Antena ${WFP.aps.findIndex(a=>a.id===WFSEL)+1} selecionada: <a href="#" id="wf-rmap">remover</a>${WFP.rotas[WFSEL]&&WFP.rotas[WFSEL].length?` • <a href="#" id="wf-rmrt">limpar trajeto</a>`:''}</span>`:'');
+  const r=$('#wf-rmap');if(r)r.onclick=ev=>{ev.preventDefault();WFP.aps=WFP.aps.filter(a=>a.id!==WFSEL);delete WFP.rotas[WFSEL];WFSEL=null;wfCanais(WFP);wfAtualiza()};
+  const q=$('#wf-rmrt');if(q)q.onclick=ev=>{ev.preventDefault();delete WFP.rotas[WFSEL];wfDica();wfAtualiza()};
+}
+function wfPlantaUI(){
+  const p=WFP,b=$('#wf-pl');
+  b.innerHTML=p.planta?`<div class="hint">Planta: ${String(+p.planta.wm.toFixed(1)).replace('.',',')} × ${String(+p.planta.hm.toFixed(1)).replace('.',',')} m. ${p.planta.cal?'Escala calibrada ✓':'<b style="color:#b45309">Calibre a escala</b> com a ferramenta 📏 Escala.'}</div><button class="btn sm danger" id="wf-pl-rm" style="margin-top:6px">Remover planta</button>`
+   :`<div class="hint">Sem planta, o app desenha um croqui com os ambientes abaixo. Se tiver a planta (foto, imagem ou PDF), envie aqui.</div><input type="file" id="wf-pl-f" accept=".png,.jpg,.jpeg,.webp,.gif,.pdf" style="margin-top:6px">`;
+  const f=$('#wf-pl-f');if(f)f.onchange=()=>{const a=f.files[0];if(!a)return;toast('Lendo a planta...');wfLerPlanta(a).then(src=>{const im=new Image();im.onload=()=>{const wm=20,hm=20*im.height/im.width;p.planta={src,wm,hm,cal:false};p.amb=[];p.aps=[];p.rack=null;p.rotas={};WFT='escala';wfEditor();toast('Agora calibre a escala: clique nas duas pontas de uma parede.',5000)};im.src=src}).catch(e=>alert('Não consegui ler a planta: '+(e.message||e)))};
+  const r=$('#wf-pl-rm');if(r)r.onclick=()=>{if(!confirm('Remover a planta? Os ambientes desenhados nela também saem e o projeto volta para o croqui automático.'))return;p.planta=null;p.amb=wfNovo().amb;p.rack=null;p.rotas={};p.aps=[];wfLayout(p);wfAuto(p);wfCanais(p);WFT='mover';wfEditor()};
+}
+function wfLerPlanta(arq){
+  const reduz=img=>{const m=1600,k=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);return c.toDataURL('image/jpeg',0.72)};
+  if(/\.pdf$/i.test(arq.name)||arq.type==='application/pdf'){
+    const js=src=>new Promise((res,rej)=>{if(window.pdfjsLib)return res();const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('sem internet para ler PDF'));document.head.appendChild(s)});
+    const base='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+    return js(base+'pdf.min.js').then(()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';return arq.arrayBuffer()}).then(buf=>window.pdfjsLib.getDocument({data:buf}).promise).then(doc=>doc.getPage(1)).then(pg=>{
+      const v0=pg.getViewport({scale:1}),v=pg.getViewport({scale:Math.min(3,1600/Math.max(v0.width,v0.height))}),c=document.createElement('canvas');c.width=v.width;c.height=v.height;
+      return pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise.then(()=>reduz(c))});
+  }
+  return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>res(reduz(im));im.onerror=()=>rej(new Error('imagem inválida'));im.src=r.result};r.onerror=()=>rej(new Error('falha ao ler o arquivo'));r.readAsDataURL(arq)});
+}
+function wfAmbUI(){
+  const p=WFP,b=$('#wf-amb'),par=s=>Object.entries(WF_PAREDES).map(([k,v])=>`<option value="${k}" ${k===s?'selected':''}>${v[0]}</option>`).join('');
+  b.innerHTML=(p.planta?(p.amb.length?'':'<div class="hint">Use a ferramenta ▭ Ambiente para desenhar os ambientes sobre a planta.</div>')
+    :'<div class="hint">Medidas aproximadas (1 passo ≈ 0,75 m). A parede é a que separa este ambiente dos outros.</div>')+
+   p.amb.map((a,i)=>`<div class="wf-amb${p.planta?' pl':''}"><input data-a="${i}" data-k="nome" value="${h(a.nome)}" placeholder="Nome">${p.planta?'':`<input type="number" min="1" step="0.5" data-a="${i}" data-k="c" value="${h(a.c)}" title="Comprimento (m)"><span class="muted">×</span><input type="number" min="1" step="0.5" data-a="${i}" data-k="l" value="${h(a.l)}" title="Largura (m)">`}<select data-a="${i}" data-k="par">${par(a.par)}</select><label class="chk" title="Área externa"><input type="checkbox" data-a="${i}" data-k="ext" ${a.ext?'checked':''}>ext.</label><button class="btn sm" data-rma="${i}" title="Remover">×</button></div>`).join('')+
+   (p.planta?'':'<button class="btn sm" id="wf-add-amb" style="margin-top:6px">+ Ambiente</button>');
+  b.querySelectorAll('[data-k]').forEach(el=>{el.oninput=el.onchange=()=>{const a=p.amb[+el.dataset.a],k=el.dataset.k;a[k]=el.type==='checkbox'?el.checked:(k==='c'||k==='l')?(+el.value||1):el.value;
+    if(k==='nome'){wfDesenha();return}if(k==='c'||k==='l')wfLayout(p);wfAtualizaD()}});
+  b.querySelectorAll('[data-rma]').forEach(x=>x.onclick=()=>{p.amb.splice(+x.dataset.rma,1);if(!p.planta){if(!p.amb.length)p.amb.push({id:uid(),nome:'Ambiente',c:5,l:5,par:'alvenaria',ext:false});wfLayout(p)}wfAmbUI();wfAtualiza(true)});
+  const ad=$('#wf-add-amb');if(ad)ad.onclick=()=>{p.amb.push({id:uid(),nome:'Ambiente '+(p.amb.length+1),c:5,l:4,par:'alvenaria',ext:false});wfLayout(p);wfAmbUI();wfAtualiza(true)};
+}
+/* recalcula tudo; reposiciona=true quando mudou o local/uso (as antenas arrastadas ficam) */
+function wfAtualiza(reposiciona){
+  const p=WFP;if(!p.planta)wfLayout(p);
+  if(reposiciona&&p.amb.length){wfAuto(p)}
+  if(p.amb.length)wfCanais(p);
+  wfDesenha();wfRes();
+  clearTimeout(_wfHeatT);_wfHeatT=setTimeout(()=>{if(WFP!==p)return;p._heat=p.amb.length?wfHeat(p):'';const im=document.querySelector('#wf-svg .wf-heat');if(im)im.setAttribute('href',p._heat)},60);
+}
+let _wfDT=0;function wfAtualizaD(){clearTimeout(_wfDT);_wfDT=setTimeout(()=>{if(WFP)wfAtualiza(true)},350)}
+function wfDesenha(){
+  const p=WFP,box=$('#wf-cv');if(!box)return;
+  box.innerHTML=wfSvg(p,{edit:true,id:'wf-svg',heatSrc:p._heat||'',alt:'68vh'});
+  wfEventos();
+}
+function wfPonto(ev){const s=$('#wf-svg'),pt=s.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;const q=pt.matrixTransform(s.getScreenCTM().inverse());return {x:q.x,y:q.y}}
+function wfEventos(){
+  const p=WFP,s=$('#wf-svg');if(!s)return;const {W,H}=wfDim(p),u=Math.max(W,H)/60;
+  let arr=null,ini=null;
+  const limita=q=>({x:Math.min(W,Math.max(0,q.x)),y:Math.min(H,Math.max(0,q.y))});
+  s.onpointerdown=ev=>{
+    const q=limita(wfPonto(ev)),g=ev.target.closest('[data-ap]');
+    if(WFT==='mover'||WFT==='rota'){
+      if(g){WFSEL=g.dataset.ap;if(WFT==='mover'){arr={t:'ap',a:p.aps.find(a=>a.id===WFSEL)};s.setPointerCapture(ev.pointerId)}wfDica();wfDesenhaRapido();return}
+      if(WFT==='mover'&&p.rack&&Math.hypot(q.x-p.rack.x,q.y-p.rack.y)<u*1.6){arr={t:'rack'};s.setPointerCapture(ev.pointerId);return}
+      if(WFT==='rota'&&WFSEL){(p.rotas[WFSEL]=p.rotas[WFSEL]||[]).push([+q.x.toFixed(2),+q.y.toFixed(2)]);wfDica();wfAtualiza();return}
+      if(WFT==='mover'&&WFSEL){WFSEL=null;wfDica();wfDesenha()}
+      return;
+    }
+    if(WFT==='ap'){p.aps.push({id:uid(),x:q.x,y:q.y,fixo:true});WFSEL=p.aps[p.aps.length-1].id;wfDica();wfAtualiza();return}
+    if(WFT==='rack'){p.rack={x:q.x,y:q.y};WFT='mover';wfEditorFerr();wfDica();wfAtualiza();return}
+    if(WFT==='amb'||WFT==='escala'){ini=q;arr={t:WFT};s.setPointerCapture(ev.pointerId)}
+  };
+  s.onpointermove=ev=>{
+    if(!arr)return;const q=limita(wfPonto(ev)),f=v=>+v.toFixed(2);
+    if(arr.t==='ap'){arr.a.x=q.x;arr.a.y=q.y;arr.a.fixo=true;arr.mov=true;wfDesenhaRapido();return}
+    if(arr.t==='rack'){p.rack={x:q.x,y:q.y};arr.mov=true;wfDesenhaRapido();return}
+    if(arr.t==='amb')WFTMP=`<rect x="${f(Math.min(ini.x,q.x))}" y="${f(Math.min(ini.y,q.y))}" width="${f(Math.abs(q.x-ini.x))}" height="${f(Math.abs(q.y-ini.y))}" fill="rgba(2,124,255,.15)" stroke="#027CFF" stroke-width="${f(u*0.3)}"/>`;
+    if(arr.t==='escala')WFTMP=`<line x1="${f(ini.x)}" y1="${f(ini.y)}" x2="${f(q.x)}" y2="${f(q.y)}" stroke="#dc2626" stroke-width="${f(u*0.35)}"/>`;
+    arr.fim=q;wfDesenhaRapido();
+  };
+  s.onpointerup=()=>{
+    const a=arr;arr=null;if(!a)return;
+    if(a.t==='ap'||a.t==='rack'){if(a.mov)wfAtualiza();return}
+    WFTMP=null;const q=a.fim;if(!q){wfDesenha();return}
+    if(a.t==='amb'){
+      const w=Math.abs(q.x-ini.x),hh=Math.abs(q.y-ini.y);if(w<0.5||hh<0.5){wfDesenha();return}
+      const nome=prompt('Nome do ambiente (ex.: Salão, Cozinha, Estoque):','Ambiente '+(p.amb.length+1));if(nome===null){wfDesenha();return}
+      p.amb.push({id:uid(),nome:nome||'Ambiente',x:Math.min(ini.x,q.x),y:Math.min(ini.y,q.y),w,h:hh,par:'alvenaria',ext:false});
+      wfAmbUI();wfAtualiza(true);return;
+    }
+    if(a.t==='escala'){
+      const d=Math.hypot(q.x-ini.x,q.y-ini.y);if(d<0.2){wfDesenha();return}
+      const r=prompt('Quantos metros tem essa medida?','');const m=parseFloat(String(r||'').replace(',','.'));
+      if(!(m>0)){wfDesenha();return}
+      const k=m/d,sc=o=>{o.x*=k;o.y*=k};p.planta.wm*=k;p.planta.hm*=k;p.planta.cal=true;
+      p.amb.forEach(o=>{sc(o);o.w*=k;o.h*=k});p.aps.forEach(sc);if(p.rack)sc(p.rack);Object.values(p.rotas).forEach(l=>l.forEach(pt=>{pt[0]*=k;pt[1]*=k}));
+      WFT=p.amb.length?'mover':'amb';wfEditor();toast(p.amb.length?'Escala ajustada.':'Escala ajustada. Agora desenhe os ambientes (▭ Ambiente).',4000);
+    }
+  };
+}
+function wfEditorFerr(){$('#main').querySelectorAll('.wf-t').forEach(x=>x.classList.toggle('primary',x.dataset.t===WFT))}
+let _wfRaf=0;function wfDesenhaRapido(){cancelAnimationFrame(_wfRaf);_wfRaf=requestAnimationFrame(()=>{const s=$('#wf-svg');if(!s)return;const n=document.createElement('div');n.innerHTML=wfSvg(WFP,{edit:true,id:'wf-svg',heatSrc:WFP._heat||'',alt:'68vh'});s.innerHTML=n.firstElementChild.innerHTML})}
+function wfRes(){
+  const p=WFP,b=$('#wf-res');if(!b)return;
+  if(!p.amb.length){b.innerHTML='<div class="empty">Desenhe ou digite os ambientes para calcular.</div>';return}
+  const r=wfResultado(p),m=wfMaterial(p),cor=v=>v>=95?'t-ok':v>=80?'t-warn':'t-bad';
+  b.innerHTML=`<div class="wf-kp"><div><b>${p.aps.length}</b><span>antena${p.aps.length>1?'s':''}</span></div><div><b>${r.cob}%</b><span>área com sinal bom</span></div><div><b>${r.area} m²</b><span>área</span></div><div><b>${r.dev}</b><span>aparelhos ao mesmo tempo</span></div><div><b>${p.rack?m.tot+' m':'—'}</b><span>cabo${p.rack?'':' (marque o rack)'}</span></div></div>
+   <p class="hint" style="margin:6px 0 10px">Por cobertura e paredes: ${p.aps.length} • Por capacidade (${WF_CLI_AP} aparelhos por antena): ${r.cap}. Vale o maior. ${r.cob<95?'<b style="color:#b45309">Há pontos fracos: adicione ou arraste antenas.</b>':''}</p>
+   <h4 class="wf-h">Ambientes</h4><table class="resp" style="font-size:13px"><tr><th>Ambiente</th><th>Parede</th><th>Sinal bom</th><th>Pior ponto</th></tr>${r.amb.map(x=>`<tr><td>${h(x.a.nome)}</td><td class="muted">${WF_PAREDES[x.a.par][0]}</td><td><span class="tag ${cor(x.pct)}">${x.pct}%</span></td><td>${x.min} dBm</td></tr>`).join('')}</table>
+   <h4 class="wf-h">Antenas e canais</h4><table class="resp" style="font-size:13px"><tr><th>#</th><th>Onde</th><th>5 GHz</th><th>2,4 GHz</th><th>Cabo</th></tr>${p.aps.map((a,i)=>{const am=wfAmbEm(p,a.x,a.y),c=m.cabos[i];return `<tr><td><b>${i+1}</b></td><td>${h(am?am.nome:'fora dos ambientes')}${a.fixo?' <span class="muted">(fixada)</span>':''}</td><td>canal ${a.c5}</td><td>${a.so5?'<span class="muted">desligar (só 5 GHz)</span>':'canal '+a.c24}</td><td>${c?`C${i+1}: <b>${c.m} m</b>${c.m>90?' <span class="tag t-bad">passa de 90 m</span>':''}`:'—'}</td></tr>`}).join('')}</table>
+   ${m.cabos.some(c=>c&&c.m>90)?'<p class="hint" style="color:#b91c1c">Cabo acima de 90 m: use um switch intermediário mais perto das antenas ou mude o rack de lugar.</p>':''}
+   <h4 class="wf-h">Material estimado</h4><table class="resp" style="font-size:13px"><tr><th>Item</th><th>Qtd</th></tr>${m.L.map(x=>`<tr><td>${h(x.desc)}</td><td><b>${x.qtd}</b></td></tr>`).join('')}</table>
+   ${p.rack?'':'<p class="hint">Marque o rack (🗄 Rack) para calcular cabos, patch panel e canaleta.</p>'}
+   <p class="hint" style="margin-top:8px">Estimativa por regras práticas de alcance (5 GHz, alvo -67 dBm) e capacidade. Confirme na visita, de preferência medindo o sinal depois de instalar.</p>`;
+}
+function wfOrc(p){
+  const m=wfMaterial(p),o=novoOrc();
+  if(p.lojaId){o.lojaId=p.lojaId}else{o.lojaId='';o.avulso.nome=p.avulso||''}
+  o.titulo='Projeto de Wi-Fi'+(p.nome?' — '+p.nome:'');
+  o.escopo=`Implantação de rede Wi-Fi com ${p.aps.length} antena(s) Wi-Fi 6, cobrindo ${p.amb.map(a=>a.nome).join(', ')} (${wfResultado(p).area} m²).\n`+
+    (p.rack?`Cabeamento Cat6 do rack até cada antena (${m.tot} m estimados), com patch panel e organização no rack.\n`:'')+
+    `Configuração de canais sem interferência entre as antenas${p.wifiCli?' e rede de clientes separada da rede interna (caixa, maquininhas e PDV)':''}.`;
+  o.itens=m.L.map(x=>({desc:x.desc,tipo:x.tipo,qtd:x.qtd,valor:''}));
+  go('orcamentos');OEDIT=o;orcEditor();toast('Orçamento preenchido com o material do projeto. Coloque os valores e salve.',4000);
+}
+function wfRel(p){
+  const e=empresa(),r=wfResultado(p),m=wfMaterial(p);
+  return `<div class="rpt rch">
+  <div class="hd"><div><h1>PROJETO DE WI-FI</h1><p><b>Cliente:</b> ${h(wfNomeCli(p))}</p>${p.nome?`<p><b>Projeto:</b> ${h(p.nome)}</p>`:''}<p><b>Data:</b> ${fmtD(p.data)}</p></div><div class="brand"><img src="${logoSrc()}" alt="${h(e.razao)}"></div></div>
+  <div class="kp"><div><b>${p.aps.length}</b><span>Antenas Wi-Fi 6</span></div><div><b>${r.cob}%</b><span>Área com sinal bom</span></div><div><b>${r.area} m²</b><span>Área atendida</span></div><div><b>${p.rack?m.tot+' m':'—'}</b><span>Cabo Cat6</span></div></div>
+  <h3><span class="ic"></span>${p.planta?'Planta com antenas, alcance e cabos':'Croqui com antenas, alcance e cabos'}</h3>
+  <div class="box" style="padding:6px">${wfSvg(p,{heatSrc:p._heat||'',alt:'150mm'})}
+   <div style="display:flex;flex-wrap:wrap;gap:4px 14px;font-size:10.5px;color:#475569;margin-top:4px"><span><b style="color:#027CFF">●</b> antena</span><span><b style="color:#7c3aed">■</b> rack • <b style="color:#7c3aed">- -</b> cabo</span><span><b style="color:#16a34a">■</b> sinal ótimo/bom</span><span><b style="color:#facc15">■</b> regular</span><span><b style="color:#dc2626">■</b> fraco</span></div></div>
+  <h3><span class="ic"></span>Antenas</h3>
+  <table class="lst"><thead><tr><th>#</th><th>Local</th><th>Canal 5 GHz</th><th>Canal 2,4 GHz</th><th>Cabo até o rack</th></tr></thead><tbody>${p.aps.map((a,i)=>{const am=wfAmbEm(p,a.x,a.y),c=m.cabos[i];return `<tr><td><b>${i+1}</b></td><td>${h(am?am.nome:'—')}</td><td>${a.c5}</td><td>${a.so5?'desligado (só 5 GHz)':a.c24}</td><td>${c?'C'+(i+1)+': '+c.m+' m':'—'}</td></tr>`}).join('')}</tbody></table>
+  <h3><span class="ic"></span>Cobertura por ambiente</h3>
+  <table class="lst"><thead><tr><th>Ambiente</th><th>Parede</th><th>Área com sinal bom</th></tr></thead><tbody>${r.amb.map(x=>`<tr><td>${h(x.a.nome)}</td><td>${WF_PAREDES[x.a.par][0]}</td><td>${x.pct}%</td></tr>`).join('')}</tbody></table>
+  <h3><span class="ic"></span>Material</h3>
+  <table class="lst"><thead><tr><th>Item</th><th style="width:60px">Qtd</th></tr></thead><tbody>${m.L.map(x=>`<tr><td>${h(x.desc)}</td><td>${x.qtd}</td></tr>`).join('')}</tbody></table>
+  ${p.wifiCli?'<div class="box" style="margin-top:8px"><p><b>Rede de clientes separada:</b> o Wi-Fi de clientes fica isolado da rede interna (caixa, maquininhas e PDV), por segurança.</p></div>':''}
+  ${p.obs?`<div class="box" style="margin-top:8px"><p>${h(p.obs)}</p></div>`:''}
+  <p style="font-size:10px;color:#94a3b8;margin-top:8px">Dimensionamento estimado por regras práticas de alcance (5 GHz, sinal mínimo -67 dBm) e capacidade (${WF_CLI_AP} aparelhos por antena). Metragem de cabo com subida/descida de ${String(+p.pe).replace('.',',')} m e sobra de ${String(+p.sobra).replace('.',',')} m por ponta. O posicionamento final é confirmado na instalação.</p>
+  <div class="ft"><img src="${S.config.logo||$('#bi-sim').src}" alt="" style="height:24px;display:block;margin:0 auto 3px"><b>${h(e.razao)} • CNPJ ${h(fmtCNPJ(e.cnpj))}</b><i>${h([fmtFone(e.telefone),e.email].filter(Boolean).join(' • '))}</i></div>
+  </div>`;
+}
+function wfPdf(p){
+  if(!p._heat&&p.amb.length)p._heat=wfHeat(p);
+  $('#main').innerHTML=`<div class="toolbar no-print"><button class="btn" id="wf-pv">← Voltar ao projeto</button><div class="spacer"></div><button class="btn primary" id="wf-pp">Imprimir / PDF</button></div>
+   <p class="hint no-print" style="margin:-6px 0 10px">Projeto para apresentar ao cliente. Na janela de impressão, escolha "Salvar como PDF".</p>
+   <div class="report-wrap"><div class="rch-doc">${wfRel(p)}</div></div>`;
+  fitReports();
+  $('#wf-pv').onclick=()=>wfEditor();
+  $('#wf-pp').onclick=()=>{const t=document.title;document.title='Projeto Wi-Fi - '+wfNomeCli(p);window.print();document.title=t};
+}
+
 VIEWS.orcamentos=(arg)=>{
   S.orcamentos=S.orcamentos||[];
   if(arg==='novo'){OEDIT=novoOrc();OEDIT.lojaId=lojasOp()[0]?lojasOp()[0].id:'';return orcEditor()}
