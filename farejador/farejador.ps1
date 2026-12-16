@@ -6,11 +6,10 @@
   Uso:  farejador.ps1            (normal: identifica a loja, fareja e envia)
         farejador.ps1 -Teste     (fareja sem enviar; salva o resultado num arquivo)
         farejador.ps1 -TrocarChave
-        farejador.ps1 -Validar   (mede o Wi-Fi em cada ponto de um Projeto Wi-Fi do app)
         farejador.ps1 -Servidor  (modo servidor: roda pelo Agendador de Tarefas como SYSTEM,
                                   usa a chave própria da loja, sem janela nem perguntas)
 #>
-param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto, [switch]$Servidor, [switch]$Vigia, [switch]$Validar)
+param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto, [switch]$Servidor, [switch]$Vigia)
 if ($Vigia) { $Servidor = [switch]$true }
 if ($Servidor) { $Auto = [switch]$true }
 
@@ -18,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.7'
+$VERSAO = '1.8'
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
@@ -179,68 +178,6 @@ public static class InfravexWlan {
   return $w
 }
 
-# ---------------- validação de projeto Wi-Fi ----------------
-function Get-WifiPonto {
-  $w = Get-WifiInfo
-  if (-not $w -or $w.erro) { return $w }
-  $out = (netsh wlan show interfaces) | Out-String
-  foreach ($p in (Get-Pares $out)) { if ($p.k -match '^(AP )?BSSID$') { $w.bssid = (ConvertTo-Mac $p.v) } }
-  $aps = New-Object System.Collections.ArrayList; $ssidCur = ''; $cur = $null
-  $outN = (netsh wlan show networks mode=bssid) | Out-String
-  foreach ($l in ($outN -split "`r?`n")) {
-    if ($l -match '^SSID \d+\s*:\s?(.*)$') { $ssidCur = $matches[1].Trim(); $cur = $null; continue }
-    if ($l -match '^\s*BSSID \d+\s*:\s*(\S+)') {
-      $cur = [ordered]@{ bssid = (ConvertTo-Mac $matches[1]); sinal = $null; canal = $null }
-      if ($ssidCur -eq $w.ssid) { [void]$aps.Add($cur) }
-      continue
-    }
-    if ($cur -and $l -match '^\s*(Sinal|Signal)\s*:\s*(\d+)') { $cur.sinal = [int]$matches[2] }
-    if ($cur -and $l -match '^\s*(Canal|Channel)\s*:\s*(\d+)') { $cur.canal = [int]$matches[2] }
-  }
-  $w.aps = @($aps | Sort-Object { - [int]$_.sinal })
-  $w.dbm = [math]::Round([int]$w.sinal / 2 - 100)
-  $w.host = $env:COMPUTERNAME
-  return $w
-}
-function Invoke-Validacao {
-  $script:Chave = Get-Chave
-  $rede = Get-RedeAtual
-  if (-not $rede -or $rede.tipo -ne 'Wi-Fi') { throw 'Conecte o notebook no Wi-Fi da loja (desligue o cabo) para validar o projeto.' }
-  Write-Titulo 'Validação de projeto Wi-Fi'
-  Write-Passo 'Buscando os projetos no app...'
-  $prs = @(Invoke-Api 'wifiProjetos')
-  if (-not $prs.Count) { throw 'Nenhum projeto Wi-Fi com pontos de medição. No app: Projeto Wi-Fi > abra o projeto > 📍 Pontos.' }
-  Write-Host ''
-  for ($i = 0; $i -lt $prs.Count; $i++) { Write-Host ("   {0,2}) {1}  ({2} pontos)" -f ($i + 1), $prs[$i].nome, @($prs[$i].pts).Count) }
-  $op = (Read-Host '  Qual projeto? Número').Trim()
-  if (-not ($op -match '^\d+$') -or [int]$op -lt 1 -or [int]$op -gt $prs.Count) { throw 'Opção inválida.' }
-  $pr = $prs[[int]$op - 1]; $pts = @($pr.pts)
-  Write-Host ''
-  Write-Host "  Rede: $((Get-WifiInfo).ssid). Vá a cada ponto com o notebook aberto e tecle Enter para medir." -ForegroundColor Gray
-  Write-Host '  P = pular o ponto • F = terminar. Cada medição já aparece no app.' -ForegroundColor Gray
-  $i = 0; $feitos = 0
-  while ($i -lt $pts.Count) {
-    $pt = $pts[$i]
-    Write-Host ''
-    $r = (Read-Host ("  [{0}/{1}] Vá até: {2}" -f ($i + 1), $pts.Count, $pt.nome)).Trim()
-    if ($r -match '^[fF]$') { break }
-    if ($r -match '^[pP]$') { $i++; continue }
-    Write-Passo 'Medindo (cerca de 10 s)...'
-    $m = Get-WifiPonto
-    if ($m -and $m.erro -eq 'localizacao') { throw 'Ligue a Localização do Windows (Configurações > Privacidade e segurança > Localização) para o farejador ler o Wi-Fi.' }
-    if (-not $m) { Write-Host '   Sem Wi-Fi conectado agora. Reconecte e tecle Enter de novo.' -ForegroundColor Yellow; continue }
-    $pg = Measure-Ping $rede.gateway 10
-    $m.ping = $pg.med; $m.perda = $pg.perda
-    try { [void](Invoke-Api 'salvarMedicaoWifi' @($pr.id, $pt.id, ($m | ConvertTo-Json -Depth 4 -Compress))) }
-    catch { Write-Host "   Não consegui enviar: $($_.Exception.Message). Tecle Enter para tentar de novo." -ForegroundColor Yellow; continue }
-    $cor = if ($m.dbm -ge -67) { 'Green' } elseif ($m.dbm -ge -72) { 'Yellow' } else { 'Red' }
-    $sit = if ($m.dbm -ge -67) { 'bom' } elseif ($m.dbm -ge -72) { 'regular' } else { 'fraco' }
-    Write-Host ("   {0} dBm ({1}%) • {2} • canal {3} • ping {4} ms, perda {5}%" -f $m.dbm, $m.sinal, $sit, $m.canal, $(if ($m.ping -ne $null) { $m.ping } else { '-' }), $m.perda) -ForegroundColor $cor
-    $feitos++; $i++
-  }
-  Write-Host ''
-  Write-Host "  Pronto: $feitos ponto(s) medido(s). Veja no app: Projeto Wi-Fi > $($pr.nome)." -ForegroundColor Green
-}
 # ---------------- testes de internet ----------------
 function Measure-Ping($alvo, $n = 20) {
   $p = New-Object Net.NetworkInformation.Ping; $t = @(); $perdas = 0
@@ -548,7 +485,6 @@ try {
     Write-Host '  ╚══════════════════════════════════════╝' -ForegroundColor DarkCyan
   }
   # no servidor, a chave vem primeiro: assim qualquer erro da farejada ainda pode ser avisado ao app
-  if ($Validar) { Invoke-Validacao; Read-Host '  Enter para fechar' | Out-Null; exit 0 }
   if ($Servidor -and -not $Teste) { $script:Chave = Get-Chave; Write-Log "inicio v$VERSAO (usuario $env:USERNAME)" }
   $rede = Get-RedeAtual
   if (-not $rede) { throw 'Sem conexão de rede com gateway.' }
