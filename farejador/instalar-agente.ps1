@@ -71,22 +71,37 @@ $k = $null
 $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ps1`""
 $g1 = New-ScheduledTaskTrigger -AtStartup; $g1.Delay = 'PT10M'
 $g2 = New-ScheduledTaskTrigger -Daily -At '12:00'
-$cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
+$cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5)
 $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $tarefa -Action $acao -Trigger @($g1, $g2) -Settings $cfg -Principal $prin -Description 'Saude do PC (Infravex): atualizacoes, disco e antivirus. So leitura.' -Force | Out-Null
 
 $log = Join-Path $dir 'agente.log'
 $antes = if (Test-Path $log) { @(Get-Content $log -Encoding UTF8).Count } else { 0 }
-Start-ScheduledTask -TaskName $tarefa
 Write-Host ''
 Write-Host '  Agente instalado. Fazendo a primeira leitura (a busca de atualizacoes pode levar alguns minutos)...' -ForegroundColor Cyan
 $t0 = Get-Date
-Start-Sleep -Seconds 5
-while (((Get-ScheduledTask -TaskName $tarefa).State -eq 'Running') -and ((Get-Date) - $t0).TotalSeconds -lt 600) { Start-Sleep -Seconds 3; Write-Host '.' -NoNewline }
+# o Windows as vezes falha ao abrir o PowerShell em segundo plano (0xC0000142): tenta ate 3 vezes
+for ($tent = 1; $tent -le 3; $tent++) {
+  Start-ScheduledTask -TaskName $tarefa
+  Start-Sleep -Seconds 5
+  while (((Get-ScheduledTask -TaskName $tarefa).State -eq 'Running') -and ((Get-Date) - $t0).TotalSeconds -lt 600) { Start-Sleep -Seconds 3; Write-Host '.' -NoNewline }
+  $cod = (Get-ScheduledTaskInfo -TaskName $tarefa).LastTaskResult
+  if ($cod -ne -1073741502 -and $cod -ne 3221225794) { break }
+  Write-Host ''
+  Write-Host "  O Windows nao abriu o agente em segundo plano (tentativa $tent de 3)." -ForegroundColor Yellow
+  Start-Sleep -Seconds 10
+}
 Write-Host ''
 $novas = @(if (Test-Path $log) { Get-Content $log -Encoding UTF8 | Select-Object -Skip $antes })
 $fim = @($novas | Where-Object { $_ -match '  (ok|ERRO)' }) | Select-Object -Last 1
-$cod = (Get-ScheduledTaskInfo -TaskName $tarefa).LastTaskResult
+if (-not $fim -and ($cod -eq -1073741502 -or $cod -eq 3221225794)) {
+  # a tarefa nao abriu: faz a primeira leitura direto, para a loja ja aparecer no app
+  Write-Host '  Fazendo a primeira leitura direto (sem a tarefa)...' -ForegroundColor Yellow
+  & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $ps1 | Out-Null
+  $novas = @(if (Test-Path $log) { Get-Content $log -Encoding UTF8 | Select-Object -Skip $antes })
+  $fim = @($novas | Where-Object { $_ -match '  (ok|ERRO)' }) | Select-Object -Last 1
+  if ($fim -match '  ok: ') { Write-Host '  Aviso: a tarefa agendada falhou ao abrir neste PC. Ela tenta de novo sozinha (ate 3x, a cada 5 min).' -ForegroundColor Yellow }
+}
 if ((Get-ScheduledTask -TaskName $tarefa).State -eq 'Running') {
   Write-Host '  A leitura ainda esta rodando (Windows Update lento). Confira no app em alguns minutos.' -ForegroundColor Yellow
 } elseif ($fim -match '  ok: ') {

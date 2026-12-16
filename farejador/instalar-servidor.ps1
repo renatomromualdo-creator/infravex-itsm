@@ -76,7 +76,7 @@ $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerS
 $gat = New-ScheduledTaskTrigger -Daily -At '03:00'
 $rep = New-ScheduledTaskTrigger -Once -At '03:00' -RepetitionInterval (New-TimeSpan -Hours 6) -RepetitionDuration (New-TimeSpan -Days 1)
 $gat.Repetition = $rep.Repetition
-$cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew
+$cfg = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15) -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 5)
 $prin = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $tarefa -Action $acao -Trigger $gat -Settings $cfg -Principal $prin -Description 'Diagnostico de rede da loja (Infravex). Envia o resultado ao app a cada 6 horas.' -Force | Out-Null
 
