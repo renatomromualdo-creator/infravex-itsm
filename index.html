@@ -404,8 +404,8 @@ function seed(){
 const GAS=!!(window.google&&google.script&&google.script.run);
 /* App instalado no celular (GitHub Pages): conversa com o Apps Script pela API protegida por chave */
 const API_URL='https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec';
-const APP_URL='https://renatomromualdo-creator.github.io/infravex-itsm/';
-const API=!GAS&&/\.github\.io$/.test(location.hostname);
+const APP_URL='https://app.infravex.com.br/';
+const API=!GAS&&(/\.github\.io$/.test(location.hostname)||location.hostname==='app.infravex.com.br');
 const REMOTE=GAS||API;
 const SESS='infravex-itsm-sessao';
 try{localStorage.removeItem('infravex-itsm-chave')}catch(e){}
