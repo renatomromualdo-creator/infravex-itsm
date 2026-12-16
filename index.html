@@ -407,34 +407,61 @@ const API_URL='https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT_
 const APP_URL='https://renatomromualdo-creator.github.io/infravex-itsm/';
 const API=!GAS&&/\.github\.io$/.test(location.hostname);
 const REMOTE=GAS||API;
-const CHAVE='infravex-itsm-chave';
-const chave=()=>{try{return localStorage.getItem(CHAVE)||''}catch(e){return ''}};
+const SESS='infravex-itsm-sessao';
+try{localStorage.removeItem('infravex-itsm-chave')}catch(e){}
+/* computador compartilhado: sessão só nesta aba (sessionStorage) e nenhum dado guardado no aparelho */
+const pubMode=()=>{try{return !!sessionStorage.getItem(SESS)}catch(e){return false}};
+const sessao=()=>{try{return sessionStorage.getItem(SESS)||localStorage.getItem(SESS)||''}catch(e){return ''}};
+function limparSessao(){try{sessionStorage.removeItem(SESS);localStorage.removeItem(SESS);localStorage.removeItem(KEY)}catch(e){}}
+if(API){const m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';
+  m.content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
+  document.head.prepend(m)}
 let S=null,VER=0,pending=null,saving=false,dirty=false;
-const cache=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const fromCache=()=>{try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
+const cache=()=>{if(API&&pubMode())return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const fromCache=()=>{if(API&&pubMode())return null;try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 function setSync(t,c){document.querySelectorAll('.sync').forEach(e=>{e.textContent=t;e.className='sync '+(c||'')})}
 async function gs(fn,...args){
   if(GAS)return new Promise((res,rej)=>google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args));
-  const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({k:chave(),fn,args})}).then(x=>x.json());
-  if(r.erro==='chave'){try{localStorage.removeItem(CHAVE)}catch(e){}telaChave('Chave inválida. Digite a chave novamente.');throw new Error('chave')}
+  const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({sess:sessao(),fn,args})}).then(x=>x.json());
+  if(r.erro==='sessao'){limparSessao();telaLogin('Sua sessão terminou. Entre de novo.');throw new Error('sessao')}
   if(r.erro)throw new Error(r.erro);
   return r.r;
 }
-function telaChave(msg){
-  if(document.getElementById('tela-chave'))return;
-  const d=document.createElement('div');d.id='tela-chave';
+function telaLogin(msg){
+  if(document.getElementById('tela-login'))return;
+  const d=document.createElement('div');d.id='tela-login';
   d.style.cssText='position:fixed;inset:0;z-index:9999;background:#060B24;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;font-family:inherit';
   const logo=document.getElementById('bi-claro');
-  d.innerHTML=`<div style="max-width:380px;width:100%;text-align:center">${logo?`<img src="${logo.src}" style="max-width:220px;margin-bottom:24px">`:''}
-    <h2 style="margin:0 0 8px">Conectar ao seu Drive</h2>
-    <p style="opacity:.8;font-size:14px;margin:0 0 18px">Digite a chave do app. Ela fica em Configurações → App no celular, no link do computador.</p>
-    ${msg?`<p style="color:#fca5a5;font-size:14px">${msg}</p>`:''}
-    <input id="tc-in" type="password" autocomplete="off" placeholder="Chave do app" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:0;font-size:16px">
-    <button id="tc-ok" style="margin-top:12px;width:100%;padding:12px;border:0;border-radius:10px;background:#027CFF;color:#fff;font-size:16px;font-weight:600">Entrar</button></div>`;
+  const campo='width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:0;font-size:16px;margin-top:10px';
+  d.innerHTML=`<form id="tl-form" style="max-width:360px;width:100%;text-align:center" autocomplete="on">${logo?`<img src="${logo.src}" alt="Infravex" style="max-width:220px;margin-bottom:22px">`:''}
+    <h2 style="margin:0 0 6px">Entrar</h2><p style="opacity:.75;font-size:14px;margin:0 0 8px">Infravex ITSM</p>
+    <p id="tl-msg" style="color:#fca5a5;font-size:14px;min-height:18px;margin:6px 0"></p>
+    <input id="tl-u" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="Usuário" style="${campo}">
+    <input id="tl-s" name="password" type="password" autocomplete="current-password" maxlength="200" placeholder="Senha" style="${campo}">
+    <label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;font-size:13px;opacity:.85;margin-top:12px;text-align:left"><input type="checkbox" id="tl-pub" style="width:auto"> Computador compartilhado (sai sozinho em 12 h e não guarda dados neste aparelho)</label>
+    <button id="tl-ok" type="submit" style="margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;background:#027CFF;color:#fff;font-size:16px;font-weight:600">Entrar</button>
+    <p style="opacity:.6;font-size:12px;margin-top:14px">Esqueceu a senha? Troque no link oficial do computador (Configurações → Usuários do app).</p></form>`;
   document.body.appendChild(d);
-  d.querySelector('#tc-ok').onclick=()=>{const v=d.querySelector('#tc-in').value.trim();if(!v)return;try{localStorage.setItem(CHAVE,v)}catch(e){}d.remove();boot()};
-}
-function save(){
+  const aviso=t=>{d.querySelector('#tl-msg').textContent=t||''};aviso(msg);
+  d.querySelector('#tl-u').focus();
+  d.querySelector('#tl-form').onsubmit=async ev=>{
+    ev.preventDefault();
+    const u=d.querySelector('#tl-u').value.trim(),s=d.querySelector('#tl-s').value,pub=d.querySelector('#tl-pub').checked,b=d.querySelector('#tl-ok');
+    if(!u||!s){aviso('Preencha usuário e senha.');return}
+    b.disabled=true;b.textContent='Entrando...';aviso('');
+    try{
+      const ap=(/Android/.test(navigator.userAgent)?'Android':/iPhone|iPad/.test(navigator.userAgent)?'iPhone/iPad':/Windows/.test(navigator.userAgent)?'Windows':/Mac/.test(navigator.userAgent)?'Mac':'Navegador')+(/Edg\//.test(navigator.userAgent)?' • Edge':/Chrome\//.test(navigator.userAgent)?' • Chrome':/Firefox\//.test(navigator.userAgent)?' • Firefox':/Safari\//.test(navigator.userAgent)?' • Safari':'');
+      const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'login',u,s,ap,pub})}).then(x=>x.json());
+      if(r.erro==='bloqueado'){aviso('Muitas tentativas com erro. Aguarde 15 minutos e tente de novo.');return}
+      if(r.erro==='login'){aviso('Usuário ou senha incorretos.');return}
+      if(!r.ok){aviso('Não foi possível entrar agora. Tente de novo em instantes.');return}
+      limparSessao();
+      try{(pub?sessionStorage:localStorage).setItem(SESS,r.r.token)}catch(e){}
+      d.remove();boot();
+    }catch(e){aviso('Não foi possível conectar. Verifique a internet.')}
+    finally{b.disabled=false;b.textContent='Entrar';d.querySelector('#tl-s').value=''}
+  };
+}function save(){
   cache();
   if(!REMOTE)return;
   dirty=true;setSync('Salvando…','warn');
@@ -453,12 +480,12 @@ async function push(){
       VER=r.ver;S._ver=VER;cache();setSync('Salvo no Drive','ok');
       clearTimeout(window._mir);window._mir=setTimeout(()=>gs('espelharPlanilha').catch(()=>{}),5000);
     }
-  }catch(e){dirty=true;setSync('Erro ao salvar – tentando de novo','bad');clearTimeout(pending);if(e.message!=='chave')pending=setTimeout(push,10000)}
+  }catch(e){dirty=true;setSync('Erro ao salvar – tentando de novo','bad');clearTimeout(pending);if(e.message!=='sessao')pending=setTimeout(push,10000)}
   saving=false;
   if(dirty&&!pending)pending=setTimeout(push,300);
 }
 async function boot(){
-  if(API&&!chave()){telaChave();return}
+  if(API&&!sessao()){telaLogin();return}
   if(REMOTE){
     setSync('Carregando…','warn');
     try{
@@ -466,7 +493,7 @@ async function boot(){
       if(txt){S=JSON.parse(txt);VER=S._ver||0;cache();setSync('Salvo no Drive','ok')}
       else if(GAS){S=fromCache()||seed();VER=0;save()}
       else throw new Error('vazio');
-    }catch(e){if(e.message==='chave')return;S=fromCache();if(!S){setSync('Sem conexão','bad');if(API)telaChave('Não foi possível conectar. Verifique a internet e a chave.');return}setSync('Sem conexão – cópia local','bad')}
+    }catch(e){if(e.message==='sessao')return;S=fromCache();if(!S){setSync('Sem conexão','bad');if(API)telaLogin('Não foi possível conectar. Verifique a internet.');return}setSync('Sem conexão – cópia local','bad')}
   }else{
     S=fromCache()||seed();cache();setSync('Salvo neste navegador','');
   }
@@ -1421,7 +1448,7 @@ function fjInstalar(){
   modal('Farejador no notebook (Windows)',`<div style="display:flex;align-items:center;margin-bottom:12px">${fjIcone(48)}<div><b>Farejador Infravex</b><div class="hint">Atalho com este ícone na área de trabalho</div></div></div><ol style="padding-left:18px;line-height:1.7;margin:0">
    <li>No notebook, abra o <b>PowerShell</b> (menu Iniciar → digite "PowerShell").</li>
    <li>Cole este comando e tecle Enter:<div style="display:flex;gap:8px;margin:6px 0"><code style="flex:1;font-size:12px;word-break:break-all;background:#f1f5f9;padding:8px;border-radius:6px">${h(FJ_INSTALAR)}</code><button class="btn sm" id="fj-cop">Copiar</button></div></li>
-   <li>Aparece o atalho <b>Farejador Infravex</b> na área de trabalho. Na primeira vez ele pede a <b>chave do app</b> (Configurações → App no celular → Copiar chave).</li>
+   <li>Aparece o atalho <b>Farejador Infravex</b> na área de trabalho. Na primeira vez ele pede a <b>chave do farejador</b> (no link oficial: Configurações → Chave do farejador → Copiar chave).</li>
    <li>Na loja: conecte o notebook na rede (cabo ou Wi-Fi) e dê dois cliques no atalho. Na primeira vez em cada rede, escolha a loja; depois ela é reconhecida sozinha. Na rede de um <b>possível cliente</b>, escolha <b>N) Nova avaliação</b>.</li>
    <li>Em cerca de 1 minuto o resultado aparece aqui.</li></ol>
    <p class="hint" style="margin-top:12px">A varredura é leve (ping, portas comuns e um teste de download de 10 s) e só roda em redes que você vinculou a uma loja. Para ler o Wi-Fi, a Localização do Windows precisa estar ativa.</p>`);
@@ -1947,11 +1974,13 @@ VIEWS.config=()=>{
    <div class="grid g3" style="margin-top:12px">${(()=>{const e=empresa();return [['razao','Razão social'],['cnpj','CNPJ'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['pix','Chave Pix']].map(([k,l])=>`<div><label>${l}</label><input id="emp-${k}" value="${h(k==='cnpj'||k==='pix'?fmtDoc(e[k]):k==='telefone'?fmtFone(e[k]):e[k])}"></div>`).join('')})()}</div></div>
   <div class="card" style="margin-top:14px"><b>E-mail dos relatórios</b><div class="hint">Envio do Resumo mensal em PDF direto para o cliente (Relatórios ou Fechamento → ✉).</div>
    ${REMOTE?`<div id="em-box" style="margin-top:10px"><div class="hint">Carregando...</div></div>`:'<div class="hint" style="margin-top:8px">Disponível no link oficial e no app do celular.</div>'}</div>
-  ${GAS?`<div class="card" style="margin-top:14px"><b>App no celular</b><div class="hint">Abra <a class="link" href="${APP_URL}" target="_blank">${APP_URL}</a> no Chrome do celular, toque em ⋮ → Instalar app e digite a chave abaixo na primeira vez.</div>
+  ${GAS?`<div class="card" style="margin-top:14px"><b>Usuários do app</b><div class="hint">Login do app instalado (<a class="link" href="${APP_URL}" target="_blank" rel="noopener">${APP_URL}</a>) em qualquer computador ou celular. Só este link oficial, que exige a sua conta Google, cria usuários e troca senhas.</div>
+   <div id="us-box" style="margin-top:10px"><div class="hint">Carregando...</div></div></div>
+  <div class="card" style="margin-top:14px"><b>Chave do farejador (notebook)</b><div class="hint">Usada só pelo farejador manual do notebook nas visitas. Ela não abre o app: só envia farejadas.</div>
    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><code id="ch-val" style="font-size:14px;word-break:break-all">••••••••••••</code>
    <button class="btn" id="ch-ver">👁</button><button class="btn" id="ch-cop">Copiar chave</button><button class="btn" id="ch-nova">Gerar nova chave</button></div>
-   <div class="hint" style="margin-top:6px">Gerar nova chave desconecta todos os celulares (use se perder o aparelho).</div></div>`:''}
-  ${API?`<div class="card" style="margin-top:14px"><b>App no celular</b><div class="hint">Conectado ao seu Google Drive pela chave do app.</div><button class="btn" id="ch-sair" style="margin-top:10px">Desconectar este aparelho</button></div>`:''}
+   <div class="hint" style="margin-top:6px">Depois de gerar uma chave nova, cole a chave nova no farejador do notebook.</div></div>`:''}
+  ${API?`<div class="card" style="margin-top:14px"><b>Minha conta</b><div id="ss-box" style="margin-top:8px"><div class="hint">Carregando...</div></div></div>`:''}
   <div class="card" style="margin-top:14px"><b>Alertas do farejador (Telegram / WhatsApp)</b><div class="hint">Quando o farejador do servidor de uma loja encontrar um problema novo, resolver um problema ou parar de enviar, chega uma mensagem no seu celular.</div>
    ${REMOTE?`<div id="al-box" style="margin-top:10px"><div class="hint">Carregando...</div></div>`:'<div class="hint" style="margin-top:8px">Disponível no link oficial e no app do celular.</div>'}</div>
   <div class="toolbar" style="margin-top:16px"><div class="spacer"></div><button class="btn primary" id="s-save">Salvar configurações</button></div>`;
@@ -2025,7 +2054,47 @@ VIEWS.config=()=>{
     $('#ch-ver').onclick=()=>pega().then(()=>{vis=!vis;mostra()});
     $('#ch-cop').onclick=()=>pega().then(k=>navigator.clipboard.writeText(k)).then(()=>{$('#ch-cop').textContent='Copiada ✓';setTimeout(()=>{const b=$('#ch-cop');if(b)b.textContent='Copiar chave'},2000)}).catch(()=>alert('Não foi possível copiar. Use o 👁 e copie manualmente.'));
     $('#ch-nova').onclick=()=>{if(!confirm('Gerar nova chave? Os celulares conectados vão pedir a chave de novo.'))return;gs('novaChaveApp').then(k=>{kv=k;vis=true;mostra()})};}
-  if(API)$('#ch-sair').onclick=()=>{if(!confirm('Desconectar este aparelho? A chave será pedida de novo.'))return;try{localStorage.removeItem(CHAVE);localStorage.removeItem(KEY)}catch(e){}location.reload()};
+  if(API){const dt=v=>v?new Date(v).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+    const sair=alvo=>gs('sair',alvo).catch(()=>{});
+    const desenha=i=>{const b=$('#ss-box');if(!b)return;
+      b.innerHTML=`<div>Conectado como <b>${h(i.nome)}</b> (${h(i.u)})${i.pub?' • computador compartilhado':''}. Sessão válida até ${h(dt(i.expira))}.</div>
+       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="ss-sair">Sair deste aparelho</button><button class="btn" id="ss-todos">Sair de todos os aparelhos</button></div>
+       <div class="hint" style="margin-top:12px"><b>Aparelhos conectados</b></div>
+       <table class="resp" style="font-size:13px;margin-top:4px"><tr><th>Aparelho</th><th>Entrou</th><th>Último uso</th><th></th></tr>${i.sessoes.map(s=>`<tr><td>${h(s.ap||'—')}${s.pub?' (compartilhado)':''}${s.atual?' <b>• este</b>':''}</td><td>${h(dt(s.criada))}</td><td>${h(dt(s.ult))}</td><td>${s.atual?'':`<button class="btn" data-ss="${h(s.id)}">Desconectar</button>`}</td></tr>`).join('')}</table>
+       <div class="hint" style="margin-top:12px"><b>Últimos acessos</b> (inclui senhas erradas)</div>
+       <table class="resp" style="font-size:13px;margin-top:4px"><tr><th>Quando</th><th>O quê</th><th>Aparelho</th></tr>${i.log.map(e=>`<tr><td>${h(dt(e.em))}</td><td>${e.t==='falha'?'<span style="color:#c0392b">senha errada</span>':h(e.t)}</td><td>${h(e.ap||'')}</td></tr>`).join('')}</table>
+       <div class="hint" style="margin-top:8px">Para trocar a senha, use o link oficial no computador: Configurações → Usuários do app.</div>`;
+      $('#ss-sair').onclick=()=>{if(!confirm('Sair deste aparelho?'))return;sair().then(()=>{limparSessao();location.reload()})};
+      $('#ss-todos').onclick=()=>{if(!confirm('Desconectar todos os aparelhos, inclusive este?'))return;sair('*').then(()=>{limparSessao();location.reload()})};
+      b.querySelectorAll('[data-ss]').forEach(x=>x.onclick=()=>sair(x.dataset.ss).then(()=>gs('sessaoInfo').then(desenha)));
+    };
+    gs('sessaoInfo').then(desenha).catch(e=>{const b=$('#ss-box');if(b)b.textContent='Erro: '+(e.message||e)});
+  }
+  if(GAS){const dt=v=>v?new Date(v).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
+    const st=(t,cor)=>{const e=$('#us-st');if(e){e.textContent=t;e.style.color=cor||''}};
+    const regra='Mínimo 10 caracteres, com 3 tipos (minúsculas, maiúsculas, números, símbolos) ou uma frase com 16 ou mais caracteres. Não pode conter o usuário.';
+    const desenhaUs=d=>{const b=$('#us-box');if(!b)return;
+      b.innerHTML=`${d.usuarios.length?`<table class="resp" style="font-size:13px"><tr><th>Usuário</th><th>Nome</th><th>Situação</th><th>Senha trocada em</th><th></th></tr>${d.usuarios.map(x=>`<tr><td><b>${h(x.u)}</b></td><td>${h(x.nome||'')}</td><td>${x.ativo?'<span style="color:#1e8449">ativo</span>':'<span style="color:#c0392b">bloqueado</span>'}</td><td>${h(dt(x.trocaEm))}</td><td style="white-space:nowrap"><button class="btn" data-us-senha="${h(x.u)}">Trocar senha</button> <button class="btn" data-us-ativo="${h(x.u)}" data-on="${x.ativo?'1':''}">${x.ativo?'Bloquear':'Desbloquear'}</button> <button class="btn" data-us-del="${h(x.u)}">Excluir</button></td></tr>`).join('')}</table>`:'<div class="hint">Nenhum usuário ainda. Crie o seu abaixo.</div>'}
+       <div class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
+        <label>Usuário<input id="us-u" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="ex.: renato"></label>
+        <label>Nome<input id="us-n" autocomplete="off" maxlength="60" placeholder="ex.: Renato"></label>
+        <label>Senha<input id="us-s" type="password" autocomplete="new-password" maxlength="72"></label>
+        <label>Repita a senha<input id="us-s2" type="password" autocomplete="new-password" maxlength="72"></label></div>
+       <div class="hint" style="margin-top:6px">${regra}</div>
+       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="us-criar">Criar usuário</button><button class="btn" id="us-todos">Sair de todos os aparelhos</button><span class="hint" id="us-st"></span></div>`;
+      const erro=e=>st('Erro: '+(e.message||e),'#c0392b');
+      $('#us-criar').onclick=()=>{const s=$('#us-s').value;if(s!==$('#us-s2').value){st('As senhas não conferem.','#c0392b');return}
+        st('Salvando (leva alguns segundos)...');gs('acessoSalvarUsuario',{u:val('us-u'),nome:val('us-n'),senha:s,novo:true}).then(d=>{desenhaUs(d);st('Usuário criado ✓','#1e8449')}).catch(erro)};
+      $('#us-todos').onclick=()=>{if(!confirm('Desconectar todos os aparelhos de todos os usuários?'))return;gs('acessoSairTodos').then(d=>{desenhaUs(d);st('Todos os aparelhos foram desconectados ✓','#1e8449')}).catch(erro)};
+      b.querySelectorAll('[data-us-senha]').forEach(x=>x.onclick=()=>{const u=x.dataset.usSenha;
+        modal('Trocar senha de '+h(u),`<label>Senha nova<input id="ts-s" type="password" autocomplete="new-password" maxlength="72"></label><label>Repita a senha<input id="ts-s2" type="password" autocomplete="new-password" maxlength="72"></label><div class="hint">${regra} Trocar a senha desconecta os aparelhos desse usuário.</div><div class="hint" id="ts-st"></div>`,
+          ()=>{const s=$('#ts-s').value;if(s!==$('#ts-s2').value){$('#ts-st').textContent='As senhas não conferem.';return false}
+            $('#ts-st').textContent='Salvando...';gs('acessoSalvarUsuario',{u:u,senha:s}).then(d=>{closeModal();desenhaUs(d);st('Senha trocada ✓','#1e8449')}).catch(e=>{const z=$('#ts-st');if(z)z.textContent='Erro: '+(e.message||e)});return false},'Trocar senha')});
+      b.querySelectorAll('[data-us-ativo]').forEach(x=>x.onclick=()=>{const u=x.dataset.usAtivo,ativo=!x.dataset.on;if(!ativo&&!confirm('Bloquear '+u+'? Os aparelhos dele são desconectados.'))return;gs('acessoSalvarUsuario',{u:u,ativo:ativo}).then(d=>{desenhaUs(d);st(ativo?'Usuário desbloqueado':'Usuário bloqueado e desconectado','#1e8449')}).catch(erro)});
+      b.querySelectorAll('[data-us-del]').forEach(x=>x.onclick=()=>{const u=x.dataset.usDel;if(!confirm('Excluir o usuário '+u+'? Os aparelhos dele são desconectados.'))return;gs('acessoExcluirUsuario',u).then(d=>{desenhaUs(d);st('Usuário excluído','#1e8449')}).catch(erro)});
+    };
+    gs('acessoListar').then(desenhaUs).catch(e=>{const b=$('#us-box');if(b)b.textContent='Erro: '+(e.message||e)});
+  }
   if(REMOTE)gs('infoDrive').then(i=>{const el=$('#drive-links');if(el&&i)el.innerHTML=`<a href="${h(i.pasta)}" target="_blank" class="link">Abrir pasta no Drive</a> • ${i.planilha?`<a href="${h(i.planilha)}" target="_blank" class="link">Abrir planilha de chamados</a>`:'planilha criada no próximo salvamento'}`}).catch(()=>{});
   $('#s-logo').onchange=e=>{const f=e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{c.logo=r.result;save();VIEWS.config();applyBrand()};r.readAsDataURL(f)};
   if($('#s-rmlogo'))$('#s-rmlogo').onclick=()=>{c.logo='';save();VIEWS.config()};
