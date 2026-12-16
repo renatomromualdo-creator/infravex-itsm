@@ -73,7 +73,7 @@ function Get-Chave {
   }
   if ($Auto) { throw 'Chave não configurada. Rode o farejador manualmente uma vez.' }
   Write-Host ''
-  Write-Host '  Primeira vez: cole a chave do app (no app: Configurações > App no celular > Copiar chave).' -ForegroundColor Yellow
+  Write-Host '  Primeira vez: cole a chave do farejador (link oficial: Configurações > Chave do farejador > Copiar chave).' -ForegroundColor Yellow
   $s = Read-Host '  Chave' -AsSecureString
   [pscustomobject]@{ chave = (ConvertFrom-SecureString $s) } | ConvertTo-Json | Set-Content $CFG -Encoding UTF8
   return [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))

@@ -30,6 +30,6 @@
   Write-Host ''
   Write-Host '  Farejador Infravex instalado.' -ForegroundColor Green
   Write-Host '  Use o atalho "Farejador Infravex" na area de trabalho ou no menu Iniciar.'
-  Write-Host '  Na primeira vez ele pede a chave do app (Configuracoes > App no celular).'
+  Write-Host '  Na primeira vez ele pede a chave do farejador (link oficial: Configuracoes > Chave do farejador).'
   Write-Host ''
 }
