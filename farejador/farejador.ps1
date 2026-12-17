@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.9'
+$VERSAO = '1.10'
 if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
@@ -123,8 +123,19 @@ function Get-Chave {
 
 function Invoke-Api($fn, [object[]]$fnArgs = @()) {
   $body = $(if ($Servidor) { @{ ks = $script:Chave; fn = $fn; args = $fnArgs } } else { @{ k = $script:Chave; fn = $fn; args = $fnArgs } }) | ConvertTo-Json -Depth 5 -Compress
-  $r = Invoke-WebRequest -Uri $API -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
-    -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90
+  # no servidor da loja (farejada agendada), se a API demorar ou falhar, tenta de novo até 2 vezes antes de desistir
+  $tentativas = $(if ($Servidor -and -not $Vigia) { 3 } else { 1 })
+  for ($n = 1; ; $n++) {
+    try {
+      $r = Invoke-WebRequest -Uri $API -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
+        -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90
+      break
+    } catch {
+      if ($n -ge $tentativas) { throw }
+      Write-Log "API não respondeu ($fn, tentativa $n de $tentativas): $($_.Exception.Message)"
+      Start-Sleep -Seconds (Get-Random -Minimum 20 -Maximum 60)
+    }
+  }
   $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
   if ($j.erro -eq 'chave') {
     if ($Servidor) { throw 'Chave do servidor recusada (revogada ou trocada no app). Gere uma nova e rode o instalador de novo.' }
@@ -546,6 +557,8 @@ try {
   }
   # no servidor, a chave vem primeiro: assim qualquer erro da farejada ainda pode ser avisado ao app
   if ($Servidor -and -not $Teste) { $script:Chave = Get-Chave; Write-Log "inicio v$VERSAO (usuario $env:USERNAME)" }
+  # farejadas agendadas (03/09/15/21h) de todas as lojas caíam no mesmo minuto e congestionavam a API: espalha até 2,5 min
+  if ($Servidor -and -not $Teste -and (Get-Date).Minute -lt 3) { Start-Sleep -Seconds (Get-Random -Minimum 5 -Maximum 150) }
   $rede = Get-RedeAtual
   if (-not $rede) { throw 'Sem conexão de rede com gateway.' }
   Write-Titulo "Rede: $($rede.ip)/$($rede.prefixo) • gateway $($rede.gateway) • $($rede.tipo)"
