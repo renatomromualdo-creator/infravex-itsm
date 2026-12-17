@@ -680,13 +680,30 @@ const KPI_IC={
 const kpi=(v,l,d,ic,tone)=>`<div class="card kpi${tone?' k-'+tone:''}">${ic&&KPI_IC[ic]?`<div class="ki"><svg viewBox="0 0 24 24">${KPI_IC[ic]}</svg></div>`:''}<div class="l">${l}</div><div class="v">${v}</div><div class="d">${d||''}</div></div>`;
 
 /* ================== CHAMADOS ================== */
-let FILT={loja:'',status:'abertos',q:''};
-VIEWS.chamados=()=>{
+let FILT={loja:'',status:'abertos',q:'',de:'',ate:''};
+/* chamados com os filtros da tela (loja, status, busca e período pela data de abertura) */
+function chamadosFiltrados(){
   let list=[...S.chamados].sort((a,b)=>b.abertura.localeCompare(a.abertura));
   if(FILT.loja)list=list.filter(t=>t.lojaId===FILT.loja);
   if(FILT.status==='abertos')list=list.filter(t=>t.status!=='Resolvido');
   else if(FILT.status)list=list.filter(t=>t.status===FILT.status);
+  if(FILT.de)list=list.filter(t=>String(t.abertura||'').slice(0,10)>=FILT.de);
+  if(FILT.ate)list=list.filter(t=>String(t.abertura||'').slice(0,10)<=FILT.ate);
   if(FILT.q){const q=FILT.q.toLowerCase();list=list.filter(t=>(t.titulo+' '+t.descricao+' '+t.solucao+' '+t.num).toLowerCase().includes(q))}
+  return list;
+}
+const dIso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function periodoChamados(tipo){
+  const h0=new Date();
+  if(tipo==='hoje'){FILT.de=FILT.ate=dIso(h0)}
+  else if(tipo==='7d'){const d=new Date(h0);d.setDate(d.getDate()-6);FILT.de=dIso(d);FILT.ate=dIso(h0)}
+  else if(tipo==='mes'){FILT.de=dIso(new Date(h0.getFullYear(),h0.getMonth(),1));FILT.ate=dIso(h0)}
+  else if(tipo==='mesant'){FILT.de=dIso(new Date(h0.getFullYear(),h0.getMonth()-1,1));FILT.ate=dIso(new Date(h0.getFullYear(),h0.getMonth(),0))}
+  else {FILT.de=FILT.ate=''}
+  VIEWS.chamados();
+}
+VIEWS.chamados=()=>{
+  const list=chamadosFiltrados();
   $('#main').innerHTML=`
   <h1 class="page">Chamados</h1><p class="sub">Registro de todos os atendimentos</p>
   <div class="toolbar">
@@ -694,8 +711,21 @@ VIEWS.chamados=()=>{
     <select id="f-st" style="width:auto"><option value="abertos">Em aberto</option><option value="">Todos</option>${STATUS.map(s=>`<option ${FILT.status===s?'selected':''}>${s}</option>`).join('')}</select>
     <input id="f-q" placeholder="Buscar..." style="width:200px" value="${h(FILT.q)}">
     <div class="spacer"></div>
-    <button class="btn" onclick="exportCSV()">Exportar Excel (CSV)</button>
+    <button class="btn" onclick="exportCSV()" title="Exporta os chamados da lista, com os filtros escolhidos">Exportar Excel (CSV)</button>
     <button class="btn primary" onclick="editChamado()">+ Novo chamado</button>
+  </div>
+  <div class="toolbar" style="margin-top:-6px">
+    <span class="muted" style="font-size:13px">Período (abertura):</span>
+    <input type="date" id="f-de" value="${h(FILT.de)}" style="width:auto" title="De">
+    <span class="muted">até</span>
+    <input type="date" id="f-ate" value="${h(FILT.ate)}" style="width:auto" title="Até">
+    <button class="btn" onclick="periodoChamados('hoje')">Hoje</button>
+    <button class="btn" onclick="periodoChamados('7d')">7 dias</button>
+    <button class="btn" onclick="periodoChamados('mes')">Este mês</button>
+    <button class="btn" onclick="periodoChamados('mesant')">Mês anterior</button>
+    ${FILT.de||FILT.ate?'<button class="btn" onclick="periodoChamados()">Limpar período</button>':''}
+    <div class="spacer"></div>
+    <span class="muted" style="font-size:13px">${list.length} chamado${list.length===1?'':'s'}</span>
   </div>
   <div class="card" style="padding:4px 8px">${list.length?`<table class="resp"><tr><th>#</th><th>Chamado</th><th>Loja</th><th>Tipo / Categoria</th><th>Prioridade</th><th>Status</th><th>SLA</th><th>Tempo</th></tr>
   ${list.map(t=>`<tr><td class="hm">${t.num}</td><td class="full"><a class="link" onclick="editChamado('${t.id}')"><span class="ml">#${t.num} </span>${h(t.titulo)}</a><div class="muted" style="font-size:12px">${fmtDT(t.abertura)} • ${h(t.canal)} • ${h(t.tipo)}${t.cobravel?' (cobrável)':''}</div></td><td class="full">${h(lojaNome(t.lojaId))}</td><td class="muted">${ehIncidente(t)?'<span class="tag t-warn">Incidente</span>':'<span class="tag t-b">Solicitação</span>'} ${h(t.categoria)}</td><td>${tagPrio(t.prioridade)}</td><td>${tagStatus(t.status)}</td><td>${slaOk(t)?'<span class="tag t-ok">No prazo</span>':'<span class="tag t-bad">SLA estourado</span>'}</td><td><span class="ml">Tempo: </span>${fmtMin(t.minutos)}</td></tr>`).join('')}</table>`:'<div class="empty">Nenhum chamado encontrado.</div>'}</div>`;
@@ -703,6 +733,8 @@ VIEWS.chamados=()=>{
   $('#f-loja').onchange=e=>{FILT.loja=e.target.value;VIEWS.chamados()};
   $('#f-st').onchange=e=>{FILT.status=e.target.value;VIEWS.chamados()};
   $('#f-q').onchange=e=>{FILT.q=e.target.value;VIEWS.chamados()};
+  $('#f-de').onchange=e=>{FILT.de=e.target.value;if(FILT.ate&&FILT.de>FILT.ate)FILT.ate=FILT.de;VIEWS.chamados()};
+  $('#f-ate').onchange=e=>{FILT.ate=e.target.value;if(FILT.de&&FILT.ate<FILT.de)FILT.de=FILT.ate;VIEWS.chamados()};
 };
 function editChamado(id,pre){
   if(!lojasOp().length){alert('Cadastre primeiro um cliente e uma loja.');return go('clientes')}
@@ -736,7 +768,7 @@ function editChamado(id,pre){
 }
 function exportCSV(){
   const cols=['Nº','Loja','Título','Tipo de chamado','Categoria','Prioridade','Status','Canal','Atendimento','Cobrável','Abertura','Resolução','SLA','Minutos','Descrição','Solução'];
-  const rows=S.chamados.map(t=>[t.num,lojaNome(t.lojaId),t.titulo,t.natureza||'Solicitação',t.categoria,t.prioridade,t.status,t.canal,t.tipo,t.cobravel?'Sim':'Não',fmtDT(t.abertura),fmtDT(t.resolucao),slaOk(t)?'No prazo':'Estourado',t.minutos,t.descricao,t.solucao]);
+  const rows=chamadosFiltrados().map(t=>[t.num,lojaNome(t.lojaId),t.titulo,t.natureza||'Solicitação',t.categoria,t.prioridade,t.status,t.canal,t.tipo,t.cobravel?'Sim':'Não',fmtDT(t.abertura),fmtDT(t.resolucao),slaOk(t)?'No prazo':'Estourado',t.minutos,t.descricao,t.solucao]);
   const csv='﻿'+[cols,...rows].map(r=>r.map(c=>`"${String(c??'').replace(/"/g,'""')}"`).join(';')).join('\r\n');
   download('chamados.csv',csv,'text/csv');
 }
@@ -2139,7 +2171,7 @@ function applyBrand(){
   document.title=(c.empresa||'')+' ITSM';
 }
 
-Object.assign(window,{go,editChamado,exportCSV,editCliente,editLoja,editAtivo,novoClienteParc});
+Object.assign(window,{go,editChamado,exportCSV,periodoChamados,editCliente,editLoja,editAtivo,novoClienteParc});
 window.__appOk=true;
 $('#main').innerHTML='<div class="empty">Carregando…</div>';
 if(API){
