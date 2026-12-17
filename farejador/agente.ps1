@@ -6,15 +6,20 @@
   do sistema fica com menos de 10% livre, atualiza as assinaturas do Defender e ressincroniza o relógio.
   Nunca reinicia, nunca instala atualizações do Windows e não mexe em rede, firewall ou outros aparelhos.
 
+  Atualiza-se sozinho quando o app avisa que há versão nova: só aceita arquivo com assinatura digital
+  da Infravex, testa antes de trocar e guarda a versão anterior em agente.ps1.bak.
+
   Uso:  agente.ps1          (coleta e envia)
         agente.ps1 -Teste   (coleta e mostra na tela, sem enviar e sem corrigir nada: só simula)
+        agente.ps1 -MostrarVersao  (só mostra a versão; usado no teste da atualização)
 #>
-param([switch]$Teste)
+param([switch]$Teste, [switch]$MostrarVersao)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.1'
+$VERSAO = '1.2'
+if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $DIR = Join-Path $env:ProgramData 'Infravex\Agente'
 $CFG = Join-Path $DIR 'agente.json'
@@ -31,6 +36,44 @@ function Write-Log($t) {
 }
 function Get-Seguro([scriptblock]$b, $padrao = $null) { try { & $b } catch { $padrao } }
 function Get-Iso($d) { if ($d) { try { return ([datetime]$d).ToString('yyyy-MM-ddTHH:mm:sszzz') } catch {} } return '' }
+
+# ---------------- atualização automática (só aceita versão assinada pela Infravex) ----------------
+$CHAVE_PUBLICA = '<RSAKeyValue><Modulus>saBafFn6gKlWrQcZD4E+Nw58TCbQRFkLZgpjuparx2AtHGbyDaWDXdsL2qyFxdHRuZ/iwiLJWWaEoChDfbJKU+tPgMohJUMkKnFWe4l2xELto87Fg8cMtmBCzi+wlSTYZ8OlkzcP/BYlD2wL70gMBiqETWeFRBqi3LniRJ0KIZ13sBWnF43t806vy2AqDkH/8+q+cw3yJ/+kM7eUZdOSRr7xRH4t6X4p6oFELnj3t3kkHf+G5Hq6Qngh8bNhMmAr9rOx5xWozbmZbf+Mz2bXutPl34ZPh7DWtwIXo60PBwg3Ngj7xZqH2CjgP0mNJBcuZj5o07TcoFlqer8lVmRpTuOpdQfYyWBI5AaML3jn2bW7XMQW0Cv1k4WmhyRP6jO0il3jlkfLZcmUvVR4B6dhZvhijS8pRLvZAVsap0T9D9dPdM5lTATvMfwIqJx+o7ZS0H3F5owHAq1VHtoBc6T3rprTy82gMsQ356ocA38Y219Utn7kJTRfh4yJ/Lm2jKXN</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+function Get-VersaoTexto([string]$t) { if ($t -match "(?m)^\`$VERSAO = '([0-9.]+)'") { return $Matches[1] } return '' }
+function Update-Infravex([string]$nome, [string]$versaoNova) {
+  # Baixa a versão nova, confere a assinatura digital, testa e só então troca o arquivo (a anterior fica em .bak).
+  $alvo = $PSCommandPath
+  if (-not $alvo -or -not (Test-Path $alvo)) { return @{ ok = $false; erro = 'caminho do programa desconhecido' } }
+  try { if ([version]$versaoNova -le [version]$VERSAO) { return $null } } catch { return $null }
+  $vDisco = Get-VersaoTexto ([IO.File]::ReadAllText($alvo))
+  if ($vDisco -and [version]$vDisco -gt [version]$VERSAO) { return @{ ok = $true; de = $VERSAO; para = $vDisco; jaEstava = $true } }
+  $base = 'https://app.infravex.com.br/farejador/'; $t = [DateTime]::UtcNow.Ticks
+  $wc = New-Object Net.WebClient
+  try {
+    $bytes = $wc.DownloadData("$base$nome`?t=$t")
+    $sig = [Convert]::FromBase64String(([Text.Encoding]::ASCII.GetString($wc.DownloadData("$base$nome.sig?t=$t"))).Trim())
+  } catch { return @{ ok = $false; erro = "download falhou: $($_.Exception.Message)" } } finally { $wc.Dispose() }
+  $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+  try { $rsa.PersistKeyInCsp = $false; $rsa.FromXmlString($CHAVE_PUBLICA); $valida = $rsa.VerifyData($bytes, 'SHA256', $sig) }
+  catch { $valida = $false } finally { $rsa.Dispose() }
+  if (-not $valida) { return @{ ok = $false; erro = 'assinatura digital inválida: arquivo recusado' } }
+  $txt = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
+  $vArq = Get-VersaoTexto $txt
+  if (-not $vArq -or [version]$vArq -le [version]$VERSAO) { return @{ ok = $false; erro = "o arquivo assinado (v$vArq) não é mais novo que v$VERSAO" } }
+  $er = $null; [void][Management.Automation.Language.Parser]::ParseInput($txt, [ref]$null, [ref]$er)
+  if (@($er).Count) { return @{ ok = $false; erro = "v$vArq tem erro de sintaxe" } }
+  $tmp = "$alvo.novo.ps1"
+  [IO.File]::WriteAllBytes($tmp, $bytes)
+  $saida = ''; $cod = 1
+  try { $ErrorActionPreference = 'Continue'; $saida = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $tmp -MostrarVersao 2>$null; $cod = $LASTEXITCODE } catch { $cod = 1 }
+  if ($cod -ne 0 -or ([string]$saida).Trim() -ne $vArq) {
+    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    return @{ ok = $false; erro = "v$vArq não passou no teste de inicialização; continua na v$VERSAO" }
+  }
+  Copy-Item $alvo "$alvo.bak" -Force
+  Move-Item $tmp $alvo -Force
+  return @{ ok = $true; de = $VERSAO; para = $vArq }
+}
 
 function Get-Inventario {
   $os = Get-CimInstance Win32_OperatingSystem
@@ -217,6 +260,8 @@ try {
   $dados.relogio = $script:Relogio
   $dados.autofix = $auto
   $dados.correcoes = @($correcoes)
+  $ARQUP = Join-Path $DIR 'atualizacao.json'
+  if (Test-Path $ARQUP) { try { $dados.atualiz = Get-Content $ARQUP -Raw -Encoding UTF8 | ConvertFrom-Json } catch {} }
   foreach ($x in $correcoes) { Write-Log (($(if ($x.ok) { 'corrigido: ' } else { 'tentativa: ' })) + $x.titulo) }
   $dados.seg = [int]((Get-Date) - $t0).TotalSeconds
   $json = $dados | ConvertTo-Json -Depth 6 -Compress
@@ -228,6 +273,15 @@ try {
   if ($j.erro) { throw "App: $($j.erro)" }
   try { if ($j.autofix -ne $null) { Set-Content $AUTO $(if ($j.autofix) { '1' } else { '0' }) -Encoding ASCII } } catch {}
   Write-Log ("ok: {0} updates pendentes, antivírus {1}, {2} s" -f $dados.updates.pend, $(if ($dados.av.ativo) { 'ativo' } else { 'DESATIVADO' }), $dados.seg)
+  # atualização automática: o app informa a versão mais nova (ou nada, se estiver desligada nesta loja)
+  if ($j.atualizar -and $j.atualizar.agente) {
+    $up = Update-Infravex 'agente.ps1' ([string]$j.atualizar.agente)
+    if ($up) {
+      $up.em = Get-Iso (Get-Date)
+      [IO.File]::WriteAllText($ARQUP, ($up | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+      Write-Log $(if ($up.ok) { "atualizado: v$($up.de) -> v$($up.para)" } else { "atualização recusada: $($up.erro)" })
+    }
+  }
 } catch {
   Write-Log ("ERRO (linha {0}): {1}" -f $_.InvocationInfo.ScriptLineNumber, $_.Exception.Message)
   if ($Teste) { throw }

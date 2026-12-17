@@ -8,8 +8,11 @@
         farejador.ps1 -TrocarChave
         farejador.ps1 -Servidor  (modo servidor: roda pelo Agendador de Tarefas como SYSTEM,
                                   usa a chave própria da loja, sem janela nem perguntas)
+        farejador.ps1 -MostrarVersao (só mostra a versão; usado no teste da atualização)
+  Atualiza-se sozinho quando o app avisa que há versão nova: só aceita arquivo com assinatura digital
+  da Infravex, testa antes de trocar e guarda a versão anterior em farejador.ps1.bak.
 #>
-param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto, [switch]$Servidor, [switch]$Vigia)
+param([switch]$Teste, [switch]$TrocarChave, [switch]$Auto, [switch]$Servidor, [switch]$Vigia, [switch]$MostrarVersao)
 if ($Vigia) { $Servidor = [switch]$true }
 if ($Servidor) { $Auto = [switch]$true }
 
@@ -17,7 +20,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.8'
+$VERSAO = '1.9'
+if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
@@ -54,6 +58,44 @@ function Get-Media($v) { if (@($v).Count) { return [math]::Round((@($v) | Measur
 $script:Achados = New-Object System.Collections.ArrayList
 function Add-Achado($sev, $titulo, $det, $sug) {
   [void]$script:Achados.Add([ordered]@{ sev = $sev; titulo = $titulo; det = $det; sug = $sug })
+}
+
+# ---------------- atualização automática (só aceita versão assinada pela Infravex) ----------------
+$CHAVE_PUBLICA = '<RSAKeyValue><Modulus>saBafFn6gKlWrQcZD4E+Nw58TCbQRFkLZgpjuparx2AtHGbyDaWDXdsL2qyFxdHRuZ/iwiLJWWaEoChDfbJKU+tPgMohJUMkKnFWe4l2xELto87Fg8cMtmBCzi+wlSTYZ8OlkzcP/BYlD2wL70gMBiqETWeFRBqi3LniRJ0KIZ13sBWnF43t806vy2AqDkH/8+q+cw3yJ/+kM7eUZdOSRr7xRH4t6X4p6oFELnj3t3kkHf+G5Hq6Qngh8bNhMmAr9rOx5xWozbmZbf+Mz2bXutPl34ZPh7DWtwIXo60PBwg3Ngj7xZqH2CjgP0mNJBcuZj5o07TcoFlqer8lVmRpTuOpdQfYyWBI5AaML3jn2bW7XMQW0Cv1k4WmhyRP6jO0il3jlkfLZcmUvVR4B6dhZvhijS8pRLvZAVsap0T9D9dPdM5lTATvMfwIqJx+o7ZS0H3F5owHAq1VHtoBc6T3rprTy82gMsQ356ocA38Y219Utn7kJTRfh4yJ/Lm2jKXN</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+function Get-VersaoTexto([string]$t) { if ($t -match "(?m)^\`$VERSAO = '([0-9.]+)'") { return $Matches[1] } return '' }
+function Update-Infravex([string]$nome, [string]$versaoNova) {
+  # Baixa a versão nova, confere a assinatura digital, testa e só então troca o arquivo (a anterior fica em .bak).
+  $alvo = $PSCommandPath
+  if (-not $alvo -or -not (Test-Path $alvo)) { return @{ ok = $false; erro = 'caminho do programa desconhecido' } }
+  try { if ([version]$versaoNova -le [version]$VERSAO) { return $null } } catch { return $null }
+  $vDisco = Get-VersaoTexto ([IO.File]::ReadAllText($alvo))
+  if ($vDisco -and [version]$vDisco -gt [version]$VERSAO) { return @{ ok = $true; de = $VERSAO; para = $vDisco; jaEstava = $true } }
+  $base = 'https://app.infravex.com.br/farejador/'; $t = [DateTime]::UtcNow.Ticks
+  $wc = New-Object Net.WebClient
+  try {
+    $bytes = $wc.DownloadData("$base$nome`?t=$t")
+    $sig = [Convert]::FromBase64String(([Text.Encoding]::ASCII.GetString($wc.DownloadData("$base$nome.sig?t=$t"))).Trim())
+  } catch { return @{ ok = $false; erro = "download falhou: $($_.Exception.Message)" } } finally { $wc.Dispose() }
+  $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+  try { $rsa.PersistKeyInCsp = $false; $rsa.FromXmlString($CHAVE_PUBLICA); $valida = $rsa.VerifyData($bytes, 'SHA256', $sig) }
+  catch { $valida = $false } finally { $rsa.Dispose() }
+  if (-not $valida) { return @{ ok = $false; erro = 'assinatura digital inválida: arquivo recusado' } }
+  $txt = [Text.Encoding]::UTF8.GetString($bytes).TrimStart([char]0xFEFF)
+  $vArq = Get-VersaoTexto $txt
+  if (-not $vArq -or [version]$vArq -le [version]$VERSAO) { return @{ ok = $false; erro = "o arquivo assinado (v$vArq) não é mais novo que v$VERSAO" } }
+  $er = $null; [void][Management.Automation.Language.Parser]::ParseInput($txt, [ref]$null, [ref]$er)
+  if (@($er).Count) { return @{ ok = $false; erro = "v$vArq tem erro de sintaxe" } }
+  $tmp = "$alvo.novo.ps1"
+  [IO.File]::WriteAllBytes($tmp, $bytes)
+  $saida = ''; $cod = 1
+  try { $ErrorActionPreference = 'Continue'; $saida = & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $tmp -MostrarVersao 2>$null; $cod = $LASTEXITCODE } catch { $cod = 1 }
+  if ($cod -ne 0 -or ([string]$saida).Trim() -ne $vArq) {
+    Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    return @{ ok = $false; erro = "v$vArq não passou no teste de inicialização; continua na v$VERSAO" }
+  }
+  Copy-Item $alvo "$alvo.bak" -Force
+  Move-Item $tmp $alvo -Force
+  return @{ ok = $true; de = $VERSAO; para = $vArq }
 }
 
 # ---------------- chave e API ----------------
@@ -420,7 +462,7 @@ if ($Vigia) {
   Write-Log "vigia iniciado v$VERSAO"
   $gw = Get-Gateway; $gwEm = Get-Date
   $ultEnvio = [datetime]::MinValue; $ip = ''; $ipEm = [datetime]::MinValue; $falhasEnvio = 0
-  $alvos = @(); $alvosEm = [datetime]::MinValue
+  $alvos = @(); $alvosEm = [datetime]::MinValue; $updEm = [datetime]::MinValue
   while ($true) {
     $agora = Get-Date
     $dia = $agora.ToString('yyyy-MM-dd')
@@ -462,6 +504,24 @@ if ($Vigia) {
           $alvos = @($resp.alvos | Where-Object { $_ -and $_.alvo }); $alvosEm = $agora
           if ($novo -and $alvos.Count) { $ultEnvio = $agora.AddMinutes(-4) }
         }
+        # versão nova avisada pelo app: atualiza (no máximo 1 tentativa por hora) e reinicia o vigia com o código novo
+        $na = $script:UltimaResp.atualizar
+        if ($na -and $na.farejador -and ($agora - $updEm).TotalHours -ge 1) {
+          $nv = $null; try { $nv = [version][string]$na.farejador } catch {}
+          if ($nv -and $nv -gt [version]$VERSAO) {
+            $updEm = $agora
+            $up = Update-Infravex 'farejador.ps1' ([string]$na.farejador)
+            if ($up -and $up.ok) {
+              Write-Log "vigia: atualizado v$VERSAO -> v$($up.para); reiniciando"
+              try { $mtx.ReleaseMutex() } catch {}
+              Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -WindowStyle Hidden -ArgumentList '-NoProfile -NonInteractive -WindowStyle Hidden -Command "Start-Sleep -Seconds 5; Start-ScheduledTask -TaskName ''Infravex Vigia''"'
+              exit 0
+            } elseif ($up) {
+              Write-Log "vigia: atualização recusada: $($up.erro)"
+              try { [void](Invoke-Api 'registrarErro' @("Atualização automática recusada: $($up.erro)", $env:COMPUTERNAME)) } catch {}
+            }
+          }
+        }
       } catch {
         $falhasEnvio++
         if ($falhasEnvio -le 3 -or $falhasEnvio % 60 -eq 0) { Write-Log "ERRO envio: $($_.Exception.Message)" }
@@ -501,6 +561,16 @@ try {
     $script:Chave = Get-Chave
     Write-Passo 'Consultando o app...'
     $ctx = Invoke-Api 'farejoContexto'
+    # notebook: se houver versão nova assinada, atualiza e reabre o farejador já na versão nova
+    if (-not $Auto -and $script:UltimaResp.atualizar -and $script:UltimaResp.atualizar.farejador) {
+      $up = Update-Infravex 'farejador.ps1' ([string]$script:UltimaResp.atualizar.farejador)
+      if ($up -and $up.ok) {
+        Write-Host "  Farejador atualizado para a versão $($up.para). Reabrindo..." -ForegroundColor Green
+        Start-Sleep -Seconds 2
+        Start-Process "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+        exit 0
+      } elseif ($up) { Write-Host "  Aviso: atualização automática recusada ($($up.erro)). Seguindo na versão $VERSAO." -ForegroundColor Yellow }
+    }
     $avs = @($ctx.avaliacoes)
     $vinc = @($ctx.redes) | Where-Object { $_.gwMac -eq $rede.gwMac } | Select-Object -First 1
     $conhecida = $vinc -and $vinc.lojaId -and ((@($ctx.lojas) + $avs) | Where-Object { $_.id -eq $vinc.lojaId })
@@ -615,6 +685,11 @@ try {
     Write-Passo 'Enviando para o app...'
     [void](Invoke-Api 'salvarFarejo' $(if ($Servidor) { @($json, $env:COMPUTERNAME) } else { @($json) }))
     if ($Servidor -and $script:UltimaResp -and $script:UltimaResp.autofix -ne $null) { try { Set-Content (Join-Path $DIR 'autofix.txt') $(if ($script:UltimaResp.autofix) { '1' } else { '0' }) -Encoding ASCII } catch {} }
+    if ($Servidor -and $script:UltimaResp -and $script:UltimaResp.atualizar -and $script:UltimaResp.atualizar.farejador) {
+      $up = Update-Infravex 'farejador.ps1' ([string]$script:UltimaResp.atualizar.farejador)
+      if ($up -and $up.ok) { Write-Log "atualizado: v$($up.de) -> v$($up.para)" }
+      elseif ($up) { Write-Log "atualização recusada: $($up.erro)"; try { [void](Invoke-Api 'registrarErro' @("Atualização automática recusada: $($up.erro)", $env:COMPUTERNAME)) } catch {} }
+    }
     foreach ($c in $correcoes) { Write-Log (($(if ($c.ok) { 'corrigido: ' } else { 'tentativa: ' })) + $c.titulo) }
     $nA = @($res.achados | Where-Object { $_.sev -eq 'alto' }).Count; $nM = @($res.achados | Where-Object { $_.sev -eq 'medio' }).Count
     Write-Log "ok: $lojaNome • $($var.lista.Count) aparelhos • $nA problema(s), $nM atenção • $($res.duracao) s"
