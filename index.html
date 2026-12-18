@@ -763,6 +763,7 @@ function editChamado(id,pre){
     <div><label>Tipo de atendimento</label>${sel('c-tipo',['Remoto','Visita'],t.tipo)}<label style="margin-top:8px;display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-cob" style="width:auto" ${t.cobravel?'checked':''}> Visita adicional cobrável</label></div>
     <div><label>Abertura</label><input type="datetime-local" id="c-ab" value="${h(t.abertura)}"></div>
     <div><label>Resolução</label><input type="datetime-local" id="c-res" value="${h(t.resolucao||'')}"><div class="hint">Preenchido automaticamente ao marcar Resolvido</div></div>
+    <div style="grid-column:1/-1"><label>Períodos aguardando cliente/terceiro (não contam no SLA)</label><div id="c-pzl"></div><button type="button" class="btn sm" id="c-pzadd">+ Adicionar período</button></div>
     <div style="grid-column:1/-1"><label>Descrição do problema</label><textarea id="c-desc">${h(t.descricao)}</textarea></div>
     <div style="grid-column:1/-1"><label>Solução aplicada</label><textarea id="c-sol">${h(t.solucao)}</textarea></div>
     <div><label>Tempo gasto (minutos)</label><input type="number" id="c-min" value="${h(t.minutos)}"></div>
@@ -773,7 +774,9 @@ function editChamado(id,pre){
     if(n.status==='Resolvido'&&!n.resolucao)n.resolucao=nowLocal();
     if(n.status!=='Resolvido')n.resolucao='';
     // pausa do SLA: abre ao entrar em 'Aguardando…' e fecha ao sair
-    const pz=(t.pausas||[]).map(p=>({...p}));const aberta=pz.find(p=>!p.fim);
+    const linhas=[...document.querySelectorAll('#c-pzl .pz-row')].map(r=>({ini:r.querySelector('.pz-i').value,fim:r.querySelector('.pz-f').value})).filter(p=>p.ini||p.fim);
+    if(linhas.some(p=>!p.ini||!p.fim||p.fim<=p.ini)){alert('Confira os períodos aguardando: cada um precisa de início e fim, com o fim depois do início.');return false}
+    const pz=linhas;const ab0=(t.pausas||[]).find(p=>!p.fim);const aberta=ab0?{...ab0}:null;if(aberta)pz.push(aberta);
     if(AGUARD(n.status)){const desde=val('c-pz')||nowLocal();if(aberta)aberta.ini=desde;else pz.push({ini:desde})}
     else if(aberta)aberta.fim=n.resolucao||nowLocal();
     n.pausas=pz.filter(p=>p.ini&&(!p.fim||p.fim>p.ini));
@@ -781,6 +784,9 @@ function editChamado(id,pre){
     save();VIEWS[VIEW]();
   });
   $('#c-st').onchange=e=>{$('#c-pz-box').style.display=AGUARD(e.target.value)?'':'none'};
+  const pzRow=(i,f)=>{const d=document.createElement('div');d.className='pz-row';d.style.cssText='display:flex;gap:6px;align-items:center;margin-bottom:6px';d.innerHTML='<input type="datetime-local" class="pz-i" style="flex:1"><span>até</span><input type="datetime-local" class="pz-f" style="flex:1"><button type="button" class="btn sm" title="Remover período">✕</button>';d.querySelector('.pz-i').value=i||'';d.querySelector('.pz-f').value=f||'';d.querySelector('button').onclick=()=>d.remove();$('#c-pzl').appendChild(d)};
+  (t.pausas||[]).filter(p=>p.fim).forEach(p=>pzRow(p.ini,p.fim));
+  $('#c-pzadd').onclick=()=>pzRow('','');
   if(id)$('#c-del').onclick=()=>{if(confirm('Excluir este chamado?')){S.chamados=S.chamados.filter(x=>x.id!==id);save();closeModal();VIEWS[VIEW]()}};
 }
 function exportCSV(){
