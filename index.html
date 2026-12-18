@@ -383,7 +383,9 @@ const CATEGORIAS=['Rede / Internet','Wi-Fi','Equipamentos','Impressoras','Backup
 const PRIORIDADES=['Baixa','Média','Alta','Urgente'];
 const NATUREZAS=['Solicitação','Incidente'];
 const ehIncidente=t=>t.natureza==='Incidente';
-const STATUS=['Aberto','Em andamento','Aguardando cliente','Resolvido'];
+const STATUS=['Aberto','Em andamento','Aguardando cliente','Aguardando terceiro','Resolvido'];
+/* status em que o chamado está parado por causa do cliente ou de um terceiro: o relógio do SLA fica pausado */
+const AGUARD=s=>/^Aguardando/.test(String(s||''));
 const CANAIS=['WhatsApp','Telefone','E-mail','Presencial','Monitoramento'];
 const TIPOS_ATIVO=['PC / Caixa','Servidor','Impressora','Roteador / Firewall','Antena Wi-Fi','Switch','Câmera / DVR','Nobreak','Certificado digital','Licença / Software','Outro'];
 
@@ -549,10 +551,19 @@ const fmtMin=m=>{m=Math.round(m||0);if(m<60)return m+'min';return Math.floor(m/6
 let COMP=`${today.getFullYear()}-${pad(today.getMonth()+1)}`;
 
 /* ================== REGRAS ================== */
-function slaOk(t){
-  if(!t.resolucao)return (Date.now()-new Date(t.abertura))/36e5<=(S.config.sla[t.prioridade]||24);
-  return (new Date(t.resolucao)-new Date(t.abertura))/36e5<=(S.config.sla[t.prioridade]||24);
+/* minutos em que o chamado ficou aguardando cliente/terceiro (não contam no SLA) */
+function minPausado(t,fimMs){
+  const ab=new Date(t.abertura).getTime();const fim=fimMs??(t.resolucao?new Date(t.resolucao).getTime():Date.now());
+  return (t.pausas||[]).reduce((a,p)=>{const i=Math.max(new Date(p.ini).getTime()||0,ab);const f=Math.min(p.fim?new Date(p.fim).getTime():fim,fim);return a+(f>i?(f-i)/6e4:0)},0);
 }
+/* horas do chamado que contam no SLA: da abertura até a resolução (ou agora), menos o tempo aguardando */
+function horasSla(t){
+  const fim=t.resolucao?new Date(t.resolucao).getTime():Date.now();
+  return Math.max(0,(fim-new Date(t.abertura).getTime())/36e5-minPausado(t,fim)/60);
+}
+function slaOk(t){return horasSla(t)<=(S.config.sla[t.prioridade]||24)}
+const slaPausado=t=>!t.resolucao&&AGUARD(t.status)&&(t.pausas||[]).some(p=>!p.fim);
+function tagSla(t){return !slaOk(t)?'<span class="tag t-bad">SLA estourado</span>':slaPausado(t)?'<span class="tag t-warn" title="Aguardando cliente/terceiro: o tempo não conta no SLA">SLA pausado</span>':'<span class="tag t-ok">No prazo</span>'}
 function metricas(lojaId,c){
   const ch=S.chamados.filter(t=>t.lojaId===lojaId);
   const end=monthEnd(c);
@@ -602,7 +613,7 @@ function bindComp(cb){$('#comp').onchange=e=>{COMP=e.target.value;cb()}}
 function lojaOptions(sel,todas,incluiParc){
   return (todas?`<option value="">Todas as lojas</option>`:'')+(incluiParc?S.lojas:lojasOp()).map(l=>`<option value="${l.id}" ${l.id===sel?'selected':''}>${h(lojaNome(l.id))}</option>`).join('');
 }
-function tagStatus(s){return `<span class="tag ${s==='Resolvido'?'t-ok':s==='Aguardando cliente'?'t-warn':s==='Em andamento'?'t-b':'t-n'}">${h(s)}</span>`}
+function tagStatus(s){return `<span class="tag ${s==='Resolvido'?'t-ok':AGUARD(s)?'t-warn':s==='Em andamento'?'t-b':'t-n'}">${h(s)}</span>`}
 function tagPrio(p){return `<span class="tag ${p==='Urgente'?'t-bad':p==='Alta'?'t-warn':'t-n'}">${h(p)}</span>`}
 
 /* ================== MODAL ================== */
@@ -728,7 +739,7 @@ VIEWS.chamados=()=>{
     <span class="muted" style="font-size:13px">${list.length} chamado${list.length===1?'':'s'}</span>
   </div>
   <div class="card" style="padding:4px 8px">${list.length?`<table class="resp"><tr><th>#</th><th>Chamado</th><th>Loja</th><th>Tipo / Categoria</th><th>Prioridade</th><th>Status</th><th>SLA</th><th>Tempo</th></tr>
-  ${list.map(t=>`<tr><td class="hm">${t.num}</td><td class="full"><a class="link" onclick="editChamado('${t.id}')"><span class="ml">#${t.num} </span>${h(t.titulo)}</a><div class="muted" style="font-size:12px">${fmtDT(t.abertura)} • ${h(t.canal)} • ${h(t.tipo)}${t.cobravel?' (cobrável)':''}</div></td><td class="full">${h(lojaNome(t.lojaId))}</td><td class="muted">${ehIncidente(t)?'<span class="tag t-warn">Incidente</span>':'<span class="tag t-b">Solicitação</span>'} ${h(t.categoria)}</td><td>${tagPrio(t.prioridade)}</td><td>${tagStatus(t.status)}</td><td>${slaOk(t)?'<span class="tag t-ok">No prazo</span>':'<span class="tag t-bad">SLA estourado</span>'}</td><td><span class="ml">Tempo: </span>${fmtMin(t.minutos)}</td></tr>`).join('')}</table>`:'<div class="empty">Nenhum chamado encontrado.</div>'}</div>`;
+  ${list.map(t=>`<tr><td class="hm">${t.num}</td><td class="full"><a class="link" onclick="editChamado('${t.id}')"><span class="ml">#${t.num} </span>${h(t.titulo)}</a><div class="muted" style="font-size:12px">${fmtDT(t.abertura)} • ${h(t.canal)} • ${h(t.tipo)}${t.cobravel?' (cobrável)':''}</div></td><td class="full">${h(lojaNome(t.lojaId))}</td><td class="muted">${ehIncidente(t)?'<span class="tag t-warn">Incidente</span>':'<span class="tag t-b">Solicitação</span>'} ${h(t.categoria)}</td><td>${tagPrio(t.prioridade)}</td><td>${tagStatus(t.status)}</td><td>${tagSla(t)}</td><td><span class="ml">Tempo: </span>${fmtMin(t.minutos)}</td></tr>`).join('')}</table>`:'<div class="empty">Nenhum chamado encontrado.</div>'}</div>`;
   $('#f-st').value=FILT.status;
   $('#f-loja').onchange=e=>{FILT.loja=e.target.value;VIEWS.chamados()};
   $('#f-st').onchange=e=>{FILT.status=e.target.value;VIEWS.chamados()};
@@ -747,7 +758,7 @@ function editChamado(id,pre){
     <div><label>Tipo de chamado</label>${sel('c-nat',NATUREZAS,t.natureza||'Solicitação')}<div class="hint">Solicitação: pedido de serviço (acesso, cadastro, relatório). Incidente: falha ou problema. Só incidentes baixam a saúde da loja.</div></div>
     <div><label>Categoria</label>${sel('c-cat',CATEGORIAS,t.categoria)}</div>
     <div><label>Prioridade</label>${sel('c-pri',PRIORIDADES,t.prioridade)}<div class="hint">SLA: ${Object.entries(S.config.sla).map(([k,v])=>k+' '+v+'h').join(' • ')}</div></div>
-    <div><label>Status</label>${sel('c-st',STATUS,t.status)}</div>
+    <div><label>Status</label>${sel('c-st',STATUS,t.status)}<div id="c-pz-box" style="margin-top:8px;${AGUARD(t.status)?'':'display:none'}"><label>Aguardando desde</label><input type="datetime-local" id="c-pz" value="${h(((t.pausas||[]).find(p=>!p.fim)||{}).ini||nowLocal())}"><div class="hint">Enquanto aguarda cliente ou terceiro, o SLA fica pausado.</div></div>${minPausado(t)>=1?`<div class="hint">SLA pausado no total: ${fmtMin(minPausado(t))}</div>`:''}</div>
     <div><label>Canal</label>${sel('c-can',CANAIS,t.canal)}</div>
     <div><label>Tipo de atendimento</label>${sel('c-tipo',['Remoto','Visita'],t.tipo)}<label style="margin-top:8px;display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-cob" style="width:auto" ${t.cobravel?'checked':''}> Visita adicional cobrável</label></div>
     <div><label>Abertura</label><input type="datetime-local" id="c-ab" value="${h(t.abertura)}"></div>
@@ -761,9 +772,15 @@ function editChamado(id,pre){
     const n={...t,titulo:val('c-tit'),lojaId:val('c-loja'),natureza:val('c-nat'),categoria:val('c-cat'),prioridade:val('c-pri'),status:val('c-st'),canal:val('c-can'),tipo:val('c-tipo'),cobravel:val('c-cob'),abertura:val('c-ab'),resolucao:val('c-res'),descricao:val('c-desc'),solucao:val('c-sol'),minutos:+val('c-min')||0};
     if(n.status==='Resolvido'&&!n.resolucao)n.resolucao=nowLocal();
     if(n.status!=='Resolvido')n.resolucao='';
+    // pausa do SLA: abre ao entrar em 'Aguardando…' e fecha ao sair
+    const pz=(t.pausas||[]).map(p=>({...p}));const aberta=pz.find(p=>!p.fim);
+    if(AGUARD(n.status)){const desde=val('c-pz')||nowLocal();if(aberta)aberta.ini=desde;else pz.push({ini:desde})}
+    else if(aberta)aberta.fim=n.resolucao||nowLocal();
+    n.pausas=pz.filter(p=>p.ini&&(!p.fim||p.fim>p.ini));
     if(!id){n.id=uid();n.num=++S.seq;S.chamados.push(n)}else Object.assign(t,n);
     save();VIEWS[VIEW]();
   });
+  $('#c-st').onchange=e=>{$('#c-pz-box').style.display=AGUARD(e.target.value)?'':'none'};
   if(id)$('#c-del').onclick=()=>{if(confirm('Excluir este chamado?')){S.chamados=S.chamados.filter(x=>x.id!==id);save();closeModal();VIEWS[VIEW]()}};
 }
 function exportCSV(){
@@ -896,7 +913,7 @@ function relChamados(lojaId,de,ate){
   const min=ch.reduce((a,t)=>a+(+t.minutos||0),0),vis=ch.filter(t=>t.tipo==='Visita').length;
   const cats={};ch.forEach(t=>{const k=t.categoria||'Outros';cats[k]=(cats[k]||0)+1});
   const catTxt=Object.entries(cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<span><b>${v}</b> ${h(k)}</span>`).join('');
-  const stCls=s=>s==='Resolvido'?'ok':s==='Aguardando cliente'?'warn':s==='Em andamento'?'b':'n';
+  const stCls=s=>s==='Resolvido'?'ok':AGUARD(s)?'warn':s==='Em andamento'?'b':'n';
   return `<div class="rpt rch">
   <div class="hd"><div><h1>RELATÓRIO DE CHAMADOS</h1><p><b>Cliente:</b> ${h(cl?.nome)}</p><p><b>Unidade:</b> ${h(l.nome)}</p>${l.cnpj?`<p><b>CNPJ:</b> ${h(fmtCNPJ(l.cnpj))}</p>`:''}<p><b>Período:</b> ${fmtD(de)} a ${fmtD(ate)}</p></div>
     <div class="brand"><img src="${logoSrc()}" alt="${h(cf.empresa)}"></div></div>
@@ -911,7 +928,7 @@ function relChamados(lojaId,de,ate){
   ${ch.map(t=>`<tr><td><b>#${t.num}</b></td><td class="nw">${fmtDT(t.abertura)}${t.resolucao?`<div class="muted">Res.: ${fmtDT(t.resolucao)}</div>`:''}</td>
     <td><b>${h(t.titulo)}</b><div class="muted">${h(t.categoria||'')}</div>${t.solucao?`<div class="sol">${h(t.solucao)}</div>`:''}</td>
     <td>${h(t.natureza||'Solicitação')}</td><td>${t.tipo==='Visita'?'Presencial':'Remoto'}</td>
-    <td class="nw"><span class="st ${stCls(t.status)}">${h(t.status==='Aguardando cliente'?'Aguard. cliente':t.status)}</span></td><td class="right">${t.minutos?fmtMin(t.minutos):'—'}</td></tr>`).join('')}
+    <td class="nw"><span class="st ${stCls(t.status)}">${h(t.status==='Aguardando cliente'?'Aguard. cliente':t.status==='Aguardando terceiro'?'Aguard. terceiro':t.status)}</span></td><td class="right">${t.minutos?fmtMin(t.minutos):'—'}</td></tr>`).join('')}
   </tbody></table>`:'<div class="box"><p>Nenhum chamado registrado no período.</p></div>'}
 
   <div class="ft"><img src="${cf.logo||$('#bi-sim').src}" alt="" style="height:26px;display:block;margin:0 auto 3px"><b>${h(cf.empresa)} • ${h(cf.slogan)}</b><i>Relatório emitido em ${fmtD(hojeISO())}.</i></div>
