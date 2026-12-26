@@ -199,14 +199,25 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
 .rpt.vst section{break-inside:avoid;page-break-inside:avoid}
 .rpt.vst section.solto{break-inside:auto;page-break-inside:auto}
 .rpt.vst tr{break-inside:avoid;page-break-inside:avoid}
-.rpt.vst h3{break-after:avoid;page-break-after:avoid;margin-top:15px}
+.rpt.vst h3{break-after:avoid;page-break-after:avoid;margin-top:0}
+.rpt.vst section{padding-top:12px}
+.rpt.vst section.topo{padding-top:0}
+.rpt.vst .vcols{columns:2;column-gap:18px}
+.rpt.vst .hd{margin-bottom:10px;padding-bottom:8px}
+.rpt.vst .brand img{max-height:56px}
+.rpt.vst .box{padding:7px 12px}
+.rpt.vst .ft>img{display:none!important}
+.rpt.vst .vcols th,.rpt.vst .vcols td{padding:5px 8px}
+.rpt.vst .vcols code{font-size:12px}
+.rpt.vst .vduas{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.rpt.vst thead{display:table-header-group}
 .rpt.vst section>*+*:not(h3){margin-top:6px}
 .rpt .vkv{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
 .rpt .vkv div{display:flex;flex-direction:column}
 .rpt .vkv span{font-size:10px;color:#64748b;text-transform:uppercase;font-weight:700;letter-spacing:.3px}
 .rpt .vcred{display:flex;flex-wrap:wrap;gap:4px 22px;border:1px solid #bfdbfe;border-left:4px solid var(--brand);background:#eff6ff;border-radius:6px;padding:8px 12px;font-size:12px}
 .rpt .vul{margin:0;padding-left:18px}.rpt .vul li{margin:2px 0}
-.rpt .vck{display:grid;grid-template-columns:1fr 1fr;gap:5px 18px;font-size:12px}
+.rpt .vck{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:5px 18px;font-size:12px}
 .rpt .vck i{color:#16a34a;font-style:normal;font-weight:800;margin-right:7px}
 .rpt .vconf{margin-top:14px;font-size:11.5px;break-inside:avoid}
 @media (max-width:860px){.v-row{grid-template-columns:1fr 1fr;border-bottom:1px dashed var(--line);padding-bottom:8px}.v-row .btn{justify-self:end;grid-column:2}}
@@ -986,6 +997,10 @@ function prepararImpressao(){
     let z=1;c.style.width=PRINT_W+'mm';let alt=c.getBoundingClientRect().height;
     for(let i=0;i<5&&alt>lim;i++){z=z*lim/alt;c.style.width=(PRINT_W/z)+'mm';alt=c.getBoundingClientRect().height*z}
     z=Math.min(1,z);
+    if(r.classList.contains('vst')&&z<1){ // procura a maior letra que ainda cabe na folha
+      let a=z,b=1;for(let i=0;i<7;i++){const m=(a+b)/2;c.style.width=(PRINT_W/m)+'mm';if(c.getBoundingClientRect().height*m<=lim)a=m;else b=m}
+      z=a;
+    }
     c.style.width=(PRINT_W/z)+'mm';const hUn=c.getBoundingClientRect().height;
     r.style.setProperty('--pz',z.toFixed(4));r.style.setProperty('--pw',(PRINT_W/z).toFixed(2)+'mm');
     r.style.setProperty('--pmb',(-hUn*(1-z)).toFixed(1)+'px');
@@ -2080,31 +2095,45 @@ function visitaPDF(v){
   const sec=(t,b,solto)=>b?`<section${solto?' class="solto"':''}><h3><span class="ic"></span>${t}</h3>${b}</section>`:'';
   const kv=l=>{const x=l.filter(i=>i[1]);return x.length?`<div class="box vkv">${x.map(i=>`<div><span>${i[0]}</span><b>${h(i[1])}</b></div>`).join('')}</div>`:''};
   const cred=(t,u,s)=>u||s?`<div class="vcred"><b>${t}</b><span>Usuário: ${u?`<code>${h(u)}</code>`:'—'}</span><span>Senha: ${senha(s)}</span></div>`:'';
-  const tab=(cab,lin)=>lin.length?`<table><tr>${cab.map(x=>`<th>${x}</th>`).join('')}</tr>${lin.map(l=>`<tr>${l.map(x=>`<td>${x||'—'}</td>`).join('')}</tr>`).join('')}</table>`:'';
+  const tab=(cab,lin)=>lin.length?`<table><thead><tr>${cab.map(x=>`<th>${x}</th>`).join('')}</tr></thead>${lin.map(l=>`<tr>${l.map(x=>`<td>${x||'—'}</td>`).join('')}</tr>`).join('')}</table>`:'';
   const lista=(t,tit)=>{const l=String(t||'').split('\n').map(x=>x.replace(/^\s*[-•✔]\s*/,'').trim()).filter(Boolean);return l.length?`<div class="box">${tit?`<b>${tit}</b>`:''}<ul class="vul">${l.map(x=>`<li>${h(x)}</li>`).join('')}</ul></div>`:''};
   const ip=x=>x?`<code>${h(x)}</code>`:'';
   const ck=(v.check||[]).filter(x=>x.ok&&(x.t||'').trim());
   const ips=visCheias(v.ips,'nome','ip'),ex=visCheias(v.extras,'nome','acesso','user','senha');
+  const tabIps=l=>tab(['Tipo','Local / nome','Endereço IP'],l.map(i=>[h(i.tipo),h(i.nome),ip(i.ip)])),meio=Math.ceil(ips.length/2);
+  const secIps=sec('Equipamentos com IP fixo',ips.length>12?`<div class="vduas">${tabIps(ips.slice(0,meio))}${tabIps(ips.slice(meio))}</div>`:tabIps(ips),ips.length>30);
+  const duas=l=>{l=l.filter(Boolean);return l.length>1?`<div class="vcols">${l.join('')}</div>`:l.join('')};
   const corpo=[
+   duas([
     sec('Serviços realizados',lista(v.servicos)),
     sec('Link de internet',tab(['Tipo','Operadora','Função'],visCheias(v.links,'tipo','oper').map(l=>[h(l.tipo),h(l.oper),h(l.funcao)]))),
     sec('Gateway da rede',kv([['Equipamento',g.equip],['IP do gateway',g.ip]])+cred('Acesso ao equipamento',g.user,g.senha)+(g.equip||g.ip?tab(['Porta','Ligação'],visCheias(g.portas,'p','f').map(p=>[h(p.p),h(p.f)])):'')+lista(g.funcoes,'Funções')),
     sec('Estrutura da rede',kv([['Rede configurada',r.faixa],['Gateway',r.faixa||r.dhcpIni?g.ip:''],['DHCP (automático)',[r.dhcpIni,r.dhcpFim].filter(Boolean).join(' até ')||''],['DNS',r.dns]])),
-    sec('Equipamentos com IP fixo',tab(['Tipo','Local / nome','Endereço IP'],ips.map(i=>[h(i.tipo),h(i.nome),ip(i.ip)])),ips.length>14),
+    ips.length>12?'':secIps,
     sec('Access Points (Wi-Fi)',tab(['Local','Modelo','Endereço IP'],visCheias(v.aps,'nome','modelo','ip').map(a=>[`<b>${h(a.nome)}</b>`,h(a.modelo),ip(a.ip)]))+cred('Acesso aos equipamentos',v.apUser,v.apSenha)),
-    sec('Redes Wi-Fi',tab(['Nome da rede (SSID)','Senha','Uso'],visCheias(v.wifi,'ssid').map(w=>[`<b>${h(w.ssid)}</b>`,senha(w.senha),h(w.uso)]))),
+    sec('Redes Wi-Fi',tab(['Nome da rede (SSID)','Senha','Uso'],visCheias(v.wifi,'ssid').map(w=>[`<b>${h(w.ssid)}</b>`,senha(w.senha),h(w.uso)])))
+   ]),
+    ips.length>12?secIps:'',
     sec('Outros acessos',tab(['Sistema / equipamento','Endereço / ID','Usuário','Senha'],ex.map(x=>[`<b>${h(x.nome)}</b>`,h(x.acesso),h(x.user),senha(x.senha)])),ex.length>14),
-    sec('Checklist da infraestrutura',ck.length?`<div class="box vck">${ck.map(x=>`<span><i>✔</i>${h(x.t)}</span>`).join('')}</div>`:''),
-    sec('Recomendações e próximos passos',lista(v.recom))
+   duas([sec('Checklist da infraestrutura',ck.length?`<div class="box vck">${ck.map(x=>`<span><i>✔</i>${h(x.t)}</span>`).join('')}</div>`:''),
+    sec('Recomendações e próximos passos',lista(v.recom))])
   ].join('');
-  return `<div class="rpt rch vst">
+  return `<div class="rpt vst">
   <div class="hd"><div><h1>DOCUMENTAÇÃO TÉCNICA</h1><p style="font-size:14px">Infraestrutura de rede</p><p><b>Documento:</b> ${h(num)} &nbsp;•&nbsp; <b>Data:</b> ${fmtD(v.data)}</p></div>
     <div class="brand"><img src="${logoSrc()}" alt="${h(e.razao)}"></div></div>
-  <section><div class="box orc-cli">${[['Cliente',(c.nome||'—')+(c.unidade?' — '+c.unidade:'')],['Responsável técnico',e.razao],['Contato',[c.contato,fmtFone(c.telefone)].filter(Boolean).join(' • ')],['Endereço',v.lojaId?(loja(v.lojaId)||{}).endereco:v.avulso.end]].filter(x=>x[1]).map(x=>`<div><span>${x[0]}</span><b>${h(x[1])}</b></div>`).join('')}</div></section>
+  <section class="topo"><div class="box orc-cli">${[['Cliente',(c.nome||'—')+(c.unidade?' — '+c.unidade:'')],['Responsável técnico',e.razao],['Contato',[c.contato,fmtFone(c.telefone)].filter(Boolean).join(' • ')],['Endereço',v.lojaId?(loja(v.lojaId)||{}).endereco:v.avulso.end]].filter(x=>x[1]).map(x=>`<div><span>${x[0]}</span><b>${h(x[1])}</b></div>`).join('')}</div></section>
   ${corpo||'<p class="muted" style="margin-top:20px">Preencha os campos ao lado: só as seções com informação entram no documento.</p>'}
   ${temSenha?'<div class="box att vconf"><b>Documento confidencial.</b> Contém senhas de acesso à sua rede. Guarde em local seguro e compartilhe apenas com pessoas autorizadas.</div>':''}
   <div class="ft"><img src="${S.config.logo||$('#bi-sim').src}" alt="" style="height:24px;display:block;margin:0 auto 3px"><b>Suporte técnico: ${h(e.razao)}${e.cnpj?' • CNPJ '+h(fmtCNPJ(e.cnpj)):''}</b><div>${h([fmtFone(e.telefone),e.email].filter(Boolean).join(' • '))}</div><i>Implantação • Suporte • Monitoramento • Projetos de rede</i></div>
   </div>`;
+}
+/* cabe em 1 página A4; se a letra ficasse pequena demais (menos de 72%), sai em mais páginas no tamanho normal */
+function visPagina(){
+  const d=$('#v-prev');if(!d||!d.firstElementChild)return;const r=d.firstElementChild;
+  d.className='rpt-pg';r.classList.remove('rch');prepararImpressao();
+  const cabe=+r.dataset.escala>=72;
+  if(!cabe){d.className='rch-doc';r.classList.add('rch')}
+  $('#v-pags').innerHTML=cabe?'':'<div class="enc">Há informação demais para uma página só: o PDF vai sair em mais de uma, para a letra não ficar pequena.</div>';
 }
 /* ---------- preencher a documentação com uma farejada ---------- */
 function visRedeDe(ip,pf){ // 192.168.68.59/22 -> 192.168.68.0/22
@@ -2180,8 +2209,8 @@ function visEditor(){
   const rows=(key,cols,add)=>`<div data-lista="${key}">${visGet(v,key).map((r,i)=>`<div class="v-row" style="--n:${cols.length}">${cols.map(([k,ph,s])=>`<input data-p="${key}.${i}.${k}" type="text"${s?' class="masc"':''} value="${h(r[k])}" placeholder="${h(ph)}" title="${h(ph)}" autocomplete="off">`).join('')}<button class="btn sm" data-rm="${key}" data-i="${i}" title="Remover">×</button></div>`).join('')}</div><button class="btn sm" data-add="${key}" data-novo="${h(JSON.stringify(Object.fromEntries(cols.map(c=>[c[0],'']))))}">+ ${add}</button>`;
   $('#main').innerHTML=`<h1 class="page">${v.id?'Documentação '+h(v.num):'Nova documentação de visita'}</h1><p class="sub">Preencha o que tiver: seções vazias não aparecem no PDF.</p>
   <div class="toolbar"><button class="btn" id="v-volta">← Voltar</button><div class="spacer"></div>${v.id?'<button class="btn danger" id="v-del">Excluir</button>':''}<button class="btn" id="v-farejo">Preencher com o farejador</button><button class="btn" id="v-save">Salvar</button><button class="btn primary" id="v-print">Salvar e gerar PDF</button></div>
-  <div class="orc-wrap"><div class="card orc-form no-print" id="v-form"></div><div class="report-wrap orc-prev"><div class="rch-doc" id="v-prev"></div></div></div>`;
-  const prev=()=>{$('#v-prev').innerHTML=visitaPDF(v);fitReports()};
+  <div class="orc-wrap"><div class="card orc-form no-print" id="v-form"></div><div class="report-wrap orc-prev"><div class="no-print" id="v-pags"></div><div class="rpt-pg" id="v-prev"></div></div></div>`;
+  const prev=()=>{const d=$('#v-prev');d.innerHTML=visitaPDF(v);fitReports();visPagina();clearTimeout(window._vq);window._vq=setTimeout(visPagina,400)};
   const prevD=()=>{VSUJO=true;clearTimeout(window._vp);window._vp=setTimeout(()=>{if($('#v-prev'))prev()},250)};
   const draw=()=>{
     $('#v-form').innerHTML=`<div class="grid g2">
