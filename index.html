@@ -170,7 +170,7 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
 /* ===== ORÇAMENTOS ===== */
 .orc-wrap{display:grid;grid-template-columns:minmax(360px,1fr) minmax(0,1.15fr);gap:16px;align-items:start}
 .orc-prev{position:sticky;top:12px}
-@media (max-width:1180px){.orc-wrap{grid-template-columns:1fr}.orc-prev{position:static}}
+@media (max-width:1180px){.orc-wrap{grid-template-columns:minmax(0,1fr)}.orc-prev{position:static}}
 .orc-item>*{min-width:0}
 .orc-item{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.55fr) minmax(0,.9fr) auto 32px;gap:6px;align-items:center;margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed var(--line)}
 .orc-item .oi-desc{grid-column:1/-1}
@@ -186,6 +186,28 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
 .rpt .pix{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .rpt .pix b{color:var(--brand-d)}
 
+/* ===== DOCUMENTAÇÃO DE VISITAS ===== */
+.v-row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr)) 32px;gap:6px;margin-bottom:6px;align-items:center}
+.vf-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) 130px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
+.vf-row .muted{font-size:12px}
+@media (max-width:560px){.vf-row{grid-template-columns:1fr 1fr}.vf-row>div{grid-column:1/-1}}
+.v-ck{display:grid;grid-template-columns:18px 1fr 32px;gap:8px;margin-bottom:6px;align-items:center}
+.v-ck input[type=checkbox]{width:auto}
+.rpt.vst code{font-family:Consolas,"Courier New",monospace;font-size:12.5px;font-weight:600;color:#0f172a;word-break:break-all}
+.rpt.vst section{break-inside:avoid;page-break-inside:avoid}
+.rpt.vst section.solto{break-inside:auto;page-break-inside:auto}
+.rpt.vst tr{break-inside:avoid;page-break-inside:avoid}
+.rpt.vst h3{break-after:avoid;page-break-after:avoid;margin-top:15px}
+.rpt.vst section>*+*:not(h3){margin-top:6px}
+.rpt .vkv{display:grid;grid-template-columns:1fr 1fr;gap:6px 18px}
+.rpt .vkv div{display:flex;flex-direction:column}
+.rpt .vkv span{font-size:10px;color:#64748b;text-transform:uppercase;font-weight:700;letter-spacing:.3px}
+.rpt .vcred{display:flex;flex-wrap:wrap;gap:4px 22px;border:1px solid #bfdbfe;border-left:4px solid var(--brand);background:#eff6ff;border-radius:6px;padding:8px 12px;font-size:12px}
+.rpt .vul{margin:0;padding-left:18px}.rpt .vul li{margin:2px 0}
+.rpt .vck{display:grid;grid-template-columns:1fr 1fr;gap:5px 18px;font-size:12px}
+.rpt .vck i{color:#16a34a;font-style:normal;font-weight:800;margin-right:7px}
+.rpt .vconf{margin-top:14px;font-size:11.5px;break-inside:avoid}
+@media (max-width:860px){.v-row{grid-template-columns:1fr 1fr;border-bottom:1px dashed var(--line);padding-bottom:8px}.v-row .btn{justify-self:end;grid-column:2}}
 /* ===== RELATÓRIO (A4) ===== */
 .report-wrap{background:#e5e7eb;padding:24px;border-radius:12px}
 .rpt{background:#fff;width:210mm;min-height:297mm;margin:0 auto 24px;padding:11mm 14mm 8mm;color:#0f172a;font-size:12.5px;box-shadow:0 2px 12px rgba(0,0,0,.12);position:relative}
@@ -333,7 +355,7 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
   .report-wrap{padding:8px;border-radius:8px}
   .rpt{margin-bottom:10px}
   .rec-row{grid-template-columns:1fr 130px}
-  .orc-wrap{grid-template-columns:1fr}
+  .orc-wrap{grid-template-columns:minmax(0,1fr)}
   .orc-prev{position:static}
   .orc-item{grid-template-columns:1fr 56px 90px 32px}
   .orc-item .oi-tot{grid-column:1/-1;text-align:left}
@@ -357,6 +379,7 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
     <a data-v="fechamento"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 15.5l2 2 4-4"/></svg>Fechamento mensal</a>
     <a data-v="relatorios"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 18v-3M12 18v-6M16 18v-2"/></svg>Relatórios</a>
     <a data-v="orcamentos"><svg viewBox="0 0 24 24"><path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Orçamentos</a>
+    <a data-v="visitas"><svg viewBox="0 0 24 24"><path d="M9 3h6v3H9z"/><path d="M15 4.5h3a1 1 0 0 1 1 1V21H5V5.500a1 1 0 0 1 1-1h3M9 13l2 2 4-4"/></svg>Doc. de visitas</a>
     <div class="nav-sec">Cadastro</div>
     <a data-v="clientes"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M15 9h2a2 2 0 0 1 2 2v10M9 7h2M9 11h2M9 15h2"/></svg>Clientes e lojas</a>
     <a data-v="docs"><svg viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z"/><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5"/></svg>Documentação</a>
@@ -1565,13 +1588,14 @@ function fjRender(){
   const novos=ant?aps.filter(a=>a.mac&&!a.aleatorio&&!fixos(ant.aparelhos).includes(a.mac)):[];
   const sumiram=ant?(ant.aparelhos||[]).filter(a=>a.mac&&!a.aleatorio&&!fixos(aps).includes(a.mac)):[];
   const apNome=a=>a.nome?`${h(a.nome)} (${h(a.ip)})`:h(a.ip);
-  b.innerHTML=`<div class="toolbar" style="margin-top:0"><label style="margin:0">Farejada</label><select id="fj-sel" style="width:auto">${lista.map(x=>`<option value="${x.id}" ${x.id===f.id?'selected':''}>${fmtDH(x.data)} • ${fjOrig(x)}</option>`).join('')}</select><div class="spacer"></div>${ehAv?'<button class="btn primary" id="fj-av-pdf">Relatório para o cliente (PDF)</button>':'<button class="btn primary" id="fj-ch">Abrir chamado com este diagnóstico</button>'} <button class="btn sm danger" id="fj-del">Excluir</button></div>${ehAv?srvHtml:''}
+  b.innerHTML=`<div class="toolbar" style="margin-top:0"><label style="margin:0">Farejada</label><select id="fj-sel" style="width:auto">${lista.map(x=>`<option value="${x.id}" ${x.id===f.id?'selected':''}>${fmtDH(x.data)} • ${fjOrig(x)}</option>`).join('')}</select><div class="spacer"></div><button class="btn" id="fj-doc">Gerar documentação</button> ${ehAv?'<button class="btn primary" id="fj-av-pdf">Relatório para o cliente (PDF)</button>':'<button class="btn primary" id="fj-ch">Abrir chamado com este diagnóstico</button>'} <button class="btn sm danger" id="fj-del">Excluir</button></div>${ehAv?srvHtml:''}
   <p class="hint" style="margin:-6px 0 12px">${fjOrig(f)==='servidor'?'Servidor':'Notebook'} ${h(f.notebook||'')} • ${h(r.tipo||'')} ${h(r.ip||'')}/${h(r.prefixo||'')} • gateway ${h(r.gateway||'')} • DNS ${h((r.dns||[]).join(', '))} • ${f.duracao||'?'} s${w&&w.ssid?` • Wi-Fi <b>${h(w.ssid)}</b>, sinal ${w.sinal}%, canal ${w.canal} (${h(w.banda||'')}), ${h(w.auth||'')}`:''}</p>
   <div class="grid g4" style="margin-bottom:14px">${kpi(ext.med!=null?ext.med+' ms':'—','Internet',ext.med!=null?`perda ${ext.perda}% • jitter ${ext.jitter??'—'} ms`:'ping bloqueado')}${kpi(net.down!=null?net.down+' Mbps':'—','Download',f.download===false?'medido só de madrugada':'teste de 10 s')}${kpi(gw.med!=null?gw.med+' ms':'—','Roteador',`perda ${gw.perda??'—'}%`)}${kpi(aps.length,'Aparelhos',ant?`${novos.length} novo(s) • ${sumiram.length} sumiu(ram)`:'primeira farejada')}</div>
   <div class="card"><b>Diagnóstico</b>${(f.achados||[]).map((a,i)=>`<div style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-top:1px solid var(--line)"><span class="tag ${FJ_SEV[a.sev][0]}" style="min-width:72px;text-align:center">${FJ_SEV[a.sev][1]}</span><div class="grow"><b>${h(a.titulo)}</b>${a.det?`<div class="muted" style="font-size:13px">${h(a.det)}</div>`:''}${a.sug&&a.sev!=='ign'?`<div style="font-size:13px;margin-top:2px">→ ${h(a.sug)}</div>`:''}</div>${!ehAv&&(a.sev==='alto'||a.sev==='medio'||a.sev==='ign')?`<button class="btn sm" data-fjign="${i}" style="flex-shrink:0">${a.sev==='ign'?'Voltar a avisar':'Ignorar'}</button>`:''}</div>`).join('')}</div>
   ${ant&&(novos.length||sumiram.length)?`<div class="card" style="margin-top:14px"><b>Mudanças desde ${fmtDH(ant.data)}</b>${novos.length?`<div style="margin-top:6px"><span class="tag t-b">Novos</span> ${novos.map(apNome).join(', ')}</div>`:''}${sumiram.length?`<div style="margin-top:6px"><span class="tag t-warn">Sumiram</span> ${sumiram.map(apNome).join(', ')}</div>`:''}</div>`:''}
   <div class="card" style="margin-top:14px;padding:4px 8px"><table class="resp"><tr><th>IP</th><th>Nome</th><th>MAC</th><th>Tipo provável</th><th>Portas abertas</th>${ehAv?'':'<th>Cadastro</th>'}</tr>${aps.map((a,k)=>{const at=ehAv?null:fjAtivo(FJLOJA,a);return `<tr><td><b>${h(a.ip)}</b>${a.ip===r.gateway?' <span class="tag t-n">gateway</span>':''}</td><td>${h(a.nome||'')}</td><td class="muted"><code style="font-size:12px;white-space:nowrap">${h(a.mac||'')}</code></td><td>${h(a.tipo||'')}</td><td class="muted" style="font-size:12px">${h((a.portas||[]).map(p=>FJ_PORTAS[p]||p).join(', '))}</td>${ehAv?'':`<td>${at?`<span class="tag t-ok">✓ ${h(at.nome)}</span>`:a.aleatorio?'<span class="muted">celular</span>':`<button class="btn sm" data-fjcad="${k}">Cadastrar</button>`}</td>`}</tr>`}).join('')}</table></div>
   ${ehAv?'':srvHtml}${redesHtml}`;
+  $('#fj-doc').onclick=()=>{if(VEDIT&&VSUJO&&!confirm('Há uma documentação de visita aberta e não salva. Descartar e começar outra?'))return;const l=FJLOJA;go('visitas','novo');visPreencher(l,f.id)};
   $('#fj-sel').onchange=e=>{FJSEL=e.target.value;fjRender()};
   b.querySelectorAll('[data-fjign]').forEach(x=>x.onclick=()=>{const a=(f.achados||[])[+x.dataset.fjign];fjIgnorarAviso(FJLOJA,fjChaveAv(a.titulo),a.titulo,a.sev!=='ign',()=>fjRender())});
   b.querySelectorAll('[data-fjcad]').forEach(x=>x.onclick=()=>{const a=aps[+x.dataset.fjcad];const tp=TIPOS_ATIVO.includes(a.tipo)?a.tipo:(a.tipo==='Celular / pessoal'?'Outro':'PC / Caixa');editAtivo(null,{lojaId:FJLOJA,tipo:tp,nome:a.nome||'',ip:a.ip,mac:a.mac||''})});
@@ -1896,7 +1920,7 @@ function editDoc(lojaId,id){
 }
 
 /* ================== ORÇAMENTOS ================== */
-const EMP_PADRAO={razao:'Infravex Tecnologia',cnpj:'42225561000139',telefone:'11985214449',email:'infravextecnologia@gmail.com',pix:'42225561000139'};
+const EMP_PADRAO={razao:'Infravex Tecnologia',cnpj:'42225561000139',telefone:'11985214449',email:'contato@infravex.com.br',pix:'42225561000139'};
 const empresa=()=>Object.assign({},EMP_PADRAO,S.config.emp||{});
 const fmtDoc=v=>{const d=String(v||'').replace(/\D/g,'');if(d.length===11)return d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');return fmtCNPJ(v)};
 const fmtFone=v=>{const d=String(v||'').replace(/\D/g,'');return d.length===11?d.replace(/^(\d{2})(\d{5})(\d{4})$/,'($1) $2-$3'):d.length===10?d.replace(/^(\d{2})(\d{4})(\d{4})$/,'($1) $2-$3'):String(v||'')};
@@ -2032,6 +2056,178 @@ function orcEditor(){
   $('#o-print').onclick=()=>{if(salvar()){prev();setTimeout(()=>window.print(),300)}};
   if(o.id)$('#o-del').onclick=()=>{if(confirm('Excluir o orçamento '+o.num+'?')){S.orcamentos=S.orcamentos.filter(x=>x.id!==o.id);save();go('orcamentos')}};
   prev();
+}
+
+/* ================== DOCUMENTAÇÃO DE VISITAS (clientes avulsos) ================== */
+const VCHECK=['Gateway configurado','DHCP ativo','Servidor com IP fixo','Impressoras configuradas','Access Points configurados','Wi-Fi operacional','Rede documentada'];
+let VEDIT=null,VSUJO=false;
+function novaVis(){return {id:null,num:'',data:hojeISO(),lojaId:'',avulso:{nome:'',contato:'',telefone:'',email:'',end:''},ac:'',servicos:'',
+  links:[{tipo:'Banda larga',oper:'',funcao:'Link principal'}],
+  gw:{equip:'',ip:'',user:'',senha:'',portas:[{p:'Porta 1',f:'WAN (Internet)'},{p:'Porta 2',f:'LAN (Rede interna)'}],funcoes:''},
+  rede:{faixa:'',dhcpIni:'',dhcpFim:'',dns:''},
+  ips:[{tipo:'Servidor',nome:'',ip:''}],aps:[{nome:'',modelo:'',ip:''}],apUser:'',apSenha:'',
+  wifi:[{ssid:'',senha:'',uso:''}],extras:[],check:VCHECK.map(t=>({t,ok:false})),recom:'',senhas:true}}
+function proxNumVis(data){const y=(data||hojeISO()).slice(0,4);const n=(S.visitas||[]).filter(o=>(o.num||'').startsWith('DOC-'+y+'-')).map(o=>+o.num.split('-')[2]||0).reduce((a,b)=>Math.max(a,b),0)+1;return `DOC-${y}-${String(n).padStart(3,'0')}`}
+const visGet=(o,p)=>p.split('.').reduce((a,k)=>a==null?a:a[k],o);
+const visSet=(o,p,x)=>{const k=p.split('.'),u=k.pop();k.reduce((a,b)=>a[b],o)[u]=x};
+/* linhas de uma lista que têm algum dos campos "chave" preenchido */
+const visCheias=(l,...ks)=>(l||[]).filter(r=>ks.some(k=>String(r[k]||'').trim()));
+function visitaPDF(v){
+  const e=empresa(),c=clienteOrc(v),num=v.num||proxNumVis(v.data),g=v.gw,r=v.rede;
+  let temSenha=false;
+  const senha=s=>{if(!s)return '—';if(!v.senhas)return '<span class="muted">não exibida neste documento</span>';temSenha=true;return `<code>${h(s)}</code>`};
+  const sec=(t,b,solto)=>b?`<section${solto?' class="solto"':''}><h3><span class="ic"></span>${t}</h3>${b}</section>`:'';
+  const kv=l=>{const x=l.filter(i=>i[1]);return x.length?`<div class="box vkv">${x.map(i=>`<div><span>${i[0]}</span><b>${h(i[1])}</b></div>`).join('')}</div>`:''};
+  const cred=(t,u,s)=>u||s?`<div class="vcred"><b>${t}</b><span>Usuário: ${u?`<code>${h(u)}</code>`:'—'}</span><span>Senha: ${senha(s)}</span></div>`:'';
+  const tab=(cab,lin)=>lin.length?`<table><tr>${cab.map(x=>`<th>${x}</th>`).join('')}</tr>${lin.map(l=>`<tr>${l.map(x=>`<td>${x||'—'}</td>`).join('')}</tr>`).join('')}</table>`:'';
+  const lista=(t,tit)=>{const l=String(t||'').split('\n').map(x=>x.replace(/^\s*[-•✔]\s*/,'').trim()).filter(Boolean);return l.length?`<div class="box">${tit?`<b>${tit}</b>`:''}<ul class="vul">${l.map(x=>`<li>${h(x)}</li>`).join('')}</ul></div>`:''};
+  const ip=x=>x?`<code>${h(x)}</code>`:'';
+  const ck=(v.check||[]).filter(x=>x.ok&&(x.t||'').trim());
+  const ips=visCheias(v.ips,'nome','ip'),ex=visCheias(v.extras,'nome','acesso','user','senha');
+  const corpo=[
+    sec('Serviços realizados',lista(v.servicos)),
+    sec('Link de internet',tab(['Tipo','Operadora','Função'],visCheias(v.links,'tipo','oper').map(l=>[h(l.tipo),h(l.oper),h(l.funcao)]))),
+    sec('Gateway da rede',kv([['Equipamento',g.equip],['IP do gateway',g.ip]])+cred('Acesso ao equipamento',g.user,g.senha)+(g.equip||g.ip?tab(['Porta','Ligação'],visCheias(g.portas,'p','f').map(p=>[h(p.p),h(p.f)])):'')+lista(g.funcoes,'Funções')),
+    sec('Estrutura da rede',kv([['Rede configurada',r.faixa],['Gateway',r.faixa||r.dhcpIni?g.ip:''],['DHCP (automático)',[r.dhcpIni,r.dhcpFim].filter(Boolean).join(' até ')||''],['DNS',r.dns]])),
+    sec('Equipamentos com IP fixo',tab(['Tipo','Local / nome','Endereço IP'],ips.map(i=>[h(i.tipo),h(i.nome),ip(i.ip)])),ips.length>14),
+    sec('Access Points (Wi-Fi)',tab(['Local','Modelo','Endereço IP'],visCheias(v.aps,'nome','modelo','ip').map(a=>[`<b>${h(a.nome)}</b>`,h(a.modelo),ip(a.ip)]))+cred('Acesso aos equipamentos',v.apUser,v.apSenha)),
+    sec('Redes Wi-Fi',tab(['Nome da rede (SSID)','Senha','Uso'],visCheias(v.wifi,'ssid').map(w=>[`<b>${h(w.ssid)}</b>`,senha(w.senha),h(w.uso)]))),
+    sec('Outros acessos',tab(['Sistema / equipamento','Endereço / ID','Usuário','Senha'],ex.map(x=>[`<b>${h(x.nome)}</b>`,h(x.acesso),h(x.user),senha(x.senha)])),ex.length>14),
+    sec('Checklist da infraestrutura',ck.length?`<div class="box vck">${ck.map(x=>`<span><i>✔</i>${h(x.t)}</span>`).join('')}</div>`:''),
+    sec('Recomendações e próximos passos',lista(v.recom))
+  ].join('');
+  return `<div class="rpt rch vst">
+  <div class="hd"><div><h1>DOCUMENTAÇÃO TÉCNICA</h1><p style="font-size:14px">Infraestrutura de rede</p><p><b>Documento:</b> ${h(num)} &nbsp;•&nbsp; <b>Data:</b> ${fmtD(v.data)}</p></div>
+    <div class="brand"><img src="${logoSrc()}" alt="${h(e.razao)}"></div></div>
+  <section><div class="box orc-cli">${[['Cliente',(c.nome||'—')+(c.unidade?' — '+c.unidade:'')],['Responsável técnico',e.razao],['Contato',[c.contato,fmtFone(c.telefone)].filter(Boolean).join(' • ')],['Endereço',v.lojaId?(loja(v.lojaId)||{}).endereco:v.avulso.end]].filter(x=>x[1]).map(x=>`<div><span>${x[0]}</span><b>${h(x[1])}</b></div>`).join('')}</div></section>
+  ${corpo||'<p class="muted" style="margin-top:20px">Preencha os campos ao lado: só as seções com informação entram no documento.</p>'}
+  ${temSenha?'<div class="box att vconf"><b>Documento confidencial.</b> Contém senhas de acesso à sua rede. Guarde em local seguro e compartilhe apenas com pessoas autorizadas.</div>':''}
+  <div class="ft"><img src="${S.config.logo||$('#bi-sim').src}" alt="" style="height:24px;display:block;margin:0 auto 3px"><b>Suporte técnico: ${h(e.razao)}${e.cnpj?' • CNPJ '+h(fmtCNPJ(e.cnpj)):''}</b><div>${h([fmtFone(e.telefone),e.email].filter(Boolean).join(' • '))}</div><i>Implantação • Suporte • Monitoramento • Projetos de rede</i></div>
+  </div>`;
+}
+/* ---------- preencher a documentação com uma farejada ---------- */
+function visRedeDe(ip,pf){ // 192.168.68.59/22 -> 192.168.68.0/22
+  const p=String(ip||'').split('.').map(Number);pf=+pf;if(p.length!==4||p.some(isNaN)||!(pf>0&&pf<=32))return '';
+  const tam=2**(32-pf),n=p.reduce((a,b)=>a*256+b,0),b=n-n%tam;return [24,16,8,0].map(s=>Math.floor(b/2**s)%256).join('.')+'/'+pf;
+}
+function visDestino(a,at){ // para onde cada aparelho vai, por padrão: ['ip'|'ap'|'', tipo]
+  const tp=(at&&at.tipo)||a.tipo||'',bd=(a.portas||[]).some(x=>[1433,3306,5432].includes(x));
+  if(tp==='Antena Wi-Fi')return ['ap',tp];
+  if(tp==='PC / Caixa'&&bd&&!at)return ['ip','Servidor'];
+  if(['Servidor','Impressora','Câmera / DVR','Switch','Roteador / Firewall'].includes(tp))return ['ip',tp];
+  return [at?'ip':'',tp==='Celular / pessoal'?'':tp];
+}
+function visAplicar(v,lugar,f,linhas,comRecom){
+  const vazio=(p,x)=>{if(x&&!String(visGet(v,p)||'').trim())visSet(v,p,x)};
+  const r=f.rede||{},net=f.internet||{},w=f.wifi&&f.wifi.ssid?f.wifi:null,g=(f.aparelhos||[]).find(a=>a.ip===r.gateway)||{};
+  if(!v.lojaId&&!(v.avulso.nome||'').trim()){
+    const av=fjAv(lugar);
+    if(av){const c=av.contato||'',tel=(c.match(/\(?\d{2}\)?\s?\d{4,5}-?\d{4}/)||[''])[0];v.avulso.nome=av.nome;vazio('avulso.telefone',tel);vazio('avulso.contato',c.replace(tel,'').replace(/[,•\s-]+$/,'').trim())}
+    else if(loja(lugar))v.lojaId=lugar;
+  }
+  if(net.operadora){if(!v.links.length)v.links.push({tipo:'Banda larga',oper:'',funcao:'Link principal'});vazio('links.0.oper',net.operadora)}
+  vazio('gw.equip',g.modelo);vazio('gw.ip',r.gateway);vazio('gw.funcoes',r.gateway?'Roteamento da rede':'');
+  vazio('rede.faixa',visRedeDe(r.ip,r.prefixo));vazio('rede.dns',(r.dns||[]).join(', '));
+  const junta=(key,novas,ch)=>{const l=visCheias(v[key],...(key==='wifi'?['ssid']:['nome','ip']));novas.forEach(n=>{const e=l.find(x=>x[ch]===n[ch]);if(!e)l.push(n);else Object.keys(n).forEach(k=>{if(!e[k])e[k]=n[k]})});if(l.length)v[key]=l};
+  junta('ips',linhas.filter(x=>x.d==='ip').map(x=>({tipo:x.tipo,nome:x.nome,ip:x.ip})),'ip');
+  junta('aps',linhas.filter(x=>x.d==='ap').map(x=>({nome:x.nome,modelo:x.modelo,ip:x.ip})),'ip');
+  if(w)junta('wifi',[{ssid:w.ssid,senha:'',uso:''}],'ssid');
+  const ok={'Gateway configurado':net.gw&&net.gw.med!=null,'DHCP ativo':r.dhcp==='Enabled','Access Points configurados':linhas.some(x=>x.d==='ap'),'Wi-Fi operacional':!!w};
+  v.check.forEach(c=>{if(ok[c.t])c.ok=true});
+  if(comRecom)vazio('recom',(f.achados||[]).filter(a=>(a.sev==='alto'||a.sev==='medio')&&a.sug).map(a=>`${a.titulo}: ${a.sug}`.replace(/\s*\n\s*/g,' ')).join('\n'));
+}
+function visPreencher(lugar,fid){
+  fjCarregar().then(()=>{
+    const v=VEDIT;if(!v||VIEW!=='visitas')return;
+    const locais=[...(FJ.avaliacoes||[]).map(a=>[a.id,a.nome+' (avaliação)']),...lojasOp().map(l=>[l.id,lojaNome(l.id)])];
+    const todas=locais.flatMap(([id,nome])=>(FJ.lojas[id]||[]).map(f=>({id,nome,f}))).filter(x=>!v.lojaId||x.id===v.lojaId).sort((a,b)=>String(b.f.data).localeCompare(String(a.f.data)));
+    if(!todas.length){alert(v.lojaId?'Esta loja ainda não tem farejada.':'Nenhuma farejada ainda. Na rede do cliente, rode o farejador no notebook, escolha "N) Nova avaliação" e volte aqui.');return}
+    let i=Math.max(0,todas.findIndex(x=>x.id===lugar&&(!fid||x.f.id===fid)));
+    modal('Preencher com o farejador',`<div><label>Farejada</label><select id="vf-sel">${todas.map((x,k)=>`<option value="${k}" ${k===i?'selected':''}>${fmtDH(x.f.data)} • ${h(x.nome)}</option>`).join('')}</select></div>
+     <p class="hint">Só preenche o que está vazio: o que você já digitou fica como está. Confira os aparelhos: o farejador vê o IP atual, mas não sabe se ele é fixo.</p><div id="vf-aps"></div>
+     <label class="chk" style="margin-top:12px"><input type="checkbox" id="vf-rec" checked> Levar os pontos de atenção do diagnóstico para Recomendações</label>`,()=>{
+      const x=todas[i],aps=lista(x);
+      const linhas=[...document.querySelectorAll('#vf-aps .vf-row')].map(d=>{const a=aps[+d.dataset.k];return {d:d.querySelector('select').value,nome:d.querySelector('input').value.trim(),tipo:visDestino(a,at(x,a))[1],ip:a.ip,modelo:a.modelo||''}});
+      visAplicar(v,x.id,x.f,linhas,$('#vf-rec').checked);VSUJO=true;visEditor();toast('Preenchido. Complete senhas e serviços realizados.',3500);
+    },'Preencher');
+    const at=(x,a)=>loja(x.id)?fjAtivo(x.id,a):null;
+    const lista=x=>(x.f.aparelhos||[]).filter(a=>a.ip!==(x.f.rede||{}).gateway&&!(a.aleatorio&&(!a.tipo||a.tipo==='Celular / pessoal')));
+    const draw=()=>{const x=todas[i],l=lista(x);$('#vf-aps').innerHTML=l.length?l.map((a,k)=>{const c=at(x,a),d=visDestino(a,c)[0];return `<div class="vf-row" data-k="${k}"><div><b>${h(a.ip)}</b><div class="muted">${h([a.tipo||'não identificado',a.modelo].filter(Boolean).join(' • '))}</div></div><input value="${h(c?c.nome:a.nome||'')}" placeholder="Local / nome" autocomplete="off"><select>${[['ip','IP fixo'],['ap','Access Point'],['','Não incluir']].map(o=>`<option value="${o[0]}" ${o[0]===d?'selected':''}>${o[1]}</option>`).join('')}</select></div>`}).join(''):'<div class="muted">Nenhum aparelho além do roteador.</div>'};
+    $('#vf-sel').onchange=e=>{i=+e.target.value;draw()};
+    draw();
+  }).catch(e=>alert('Não foi possível carregar as farejadas: '+(e.message||e)));
+}
+VIEWS.visitas=(arg)=>{
+  S.visitas=S.visitas||[];
+  if(!arg&&VEDIT&&VSUJO)return visEditor(); // não perde o que ainda não foi salvo
+  if(arg==='novo'){VEDIT=novaVis();VSUJO=false;return visEditor()}
+  if(arg){const o=S.visitas.find(x=>x.id===arg);if(o){VEDIT=JSON.parse(JSON.stringify(o));VSUJO=false;return visEditor()}}
+  VEDIT=null;
+  const list=[...S.visitas].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.num||'').localeCompare(a.num||''));
+  $('#main').innerHTML=`<h1 class="page">Documentação de visitas</h1><p class="sub">Documente o que foi feito em clientes avulsos e entregue um PDF no padrão Infravex</p>
+  <div class="toolbar"><div class="spacer"></div><button class="btn primary" id="v-novo">+ Nova documentação</button></div>
+  <div class="card" style="padding:4px 8px" id="v-list">${list.length?`<table class="resp"><tr><th>Nº</th><th>Data</th><th>Cliente</th><th></th></tr>
+  ${list.map(o=>{const c=clienteOrc(o);return `<tr><td><b>${h(o.num)}</b></td><td>${fmtD(o.data)}</td><td class="full">${h(c.nome)}${c.unidade?' — '+h(c.unidade):''}</td><td class="right full"><button class="btn sm primary" data-ab="${h(o.id)}">Abrir</button></td></tr>`}).join('')}</table>`:'<div class="empty">Nenhuma documentação ainda. Clique em "+ Nova documentação".</div>'}</div>`;
+  $('#v-novo').onclick=()=>go('visitas','novo');
+  $('#v-list').querySelectorAll('[data-ab]').forEach(b=>b.onclick=()=>go('visitas',b.dataset.ab));
+};
+function visEditor(){
+  const v=VEDIT;
+  const inp=(p,l,o={})=>`<div${o.full?' style="grid-column:1/-1"':''}><label>${l}</label><input data-p="${p}" type="${o.sec?'password':o.type||'text'}"${o.sec?' data-sec="1"':''} value="${h(visGet(v,p))}" placeholder="${h(o.ph||'')}" autocomplete="off"></div>`;
+  const area=(p,ph)=>`<textarea data-p="${p}" placeholder="${h(ph)}">${h(visGet(v,p))}</textarea>`;
+  const tit=t=>`<div class="section-t" style="margin:20px 0 8px">${t}</div>`;
+  const rows=(key,cols,add)=>`<div data-lista="${key}">${visGet(v,key).map((r,i)=>`<div class="v-row" style="--n:${cols.length}">${cols.map(([k,ph,s])=>`<input data-p="${key}.${i}.${k}" type="${s?'password':'text'}"${s?' data-sec="1"':''} value="${h(r[k])}" placeholder="${h(ph)}" title="${h(ph)}" autocomplete="off">`).join('')}<button class="btn sm" data-rm="${key}" data-i="${i}" title="Remover">×</button></div>`).join('')}</div><button class="btn sm" data-add="${key}" data-novo="${h(JSON.stringify(Object.fromEntries(cols.map(c=>[c[0],'']))))}">+ ${add}</button>`;
+  $('#main').innerHTML=`<h1 class="page">${v.id?'Documentação '+h(v.num):'Nova documentação de visita'}</h1><p class="sub">Preencha o que tiver: seções vazias não aparecem no PDF.</p>
+  <div class="toolbar"><button class="btn" id="v-volta">← Voltar</button><div class="spacer"></div>${v.id?'<button class="btn danger" id="v-del">Excluir</button>':''}<button class="btn" id="v-farejo">Preencher com o farejador</button><button class="btn" id="v-save">Salvar</button><button class="btn primary" id="v-print">Salvar e gerar PDF</button></div>
+  <div class="orc-wrap"><div class="card orc-form no-print" id="v-form"></div><div class="report-wrap orc-prev"><div class="rch-doc" id="v-prev"></div></div></div>`;
+  const prev=()=>{$('#v-prev').innerHTML=visitaPDF(v);fitReports()};
+  const prevD=()=>{VSUJO=true;clearTimeout(window._vp);window._vp=setTimeout(()=>{if($('#v-prev'))prev()},250)};
+  const draw=()=>{
+    $('#v-form').innerHTML=`<div class="grid g2">
+     <div style="grid-column:1/-1"><label>Cliente</label><select id="v-loja"><option value="">— Cliente avulso —</option>${lojasOp().map(l=>`<option value="${l.id}" ${l.id===v.lojaId?'selected':''}>${h(lojaNome(l.id))}</option>`).join('')}</select></div>
+     ${v.lojaId?'':inp('avulso.nome','Nome do cliente',{full:1})+inp('avulso.contato','Contato')+inp('avulso.telefone','Telefone / WhatsApp')+inp('avulso.end','Endereço',{full:1})}
+     ${inp('data','Data da visita',{type:'date'})}</div>
+    ${tit('Serviços realizados')}${area('servicos','Um por linha. Ex.:\nConfiguração do roteador\nInstalação de 2 access points')}
+    ${tit('Link de internet')}${rows('links',[['tipo','Tipo (banda larga, dedicado...)'],['oper','Operadora'],['funcao','Função (principal, reserva)']],'Link')}
+    ${tit('Gateway da rede')}<div class="grid g2">${inp('gw.equip','Equipamento',{ph:'Ex.: MikroTik hEX'})}${inp('gw.ip','IP do gateway',{ph:'Ex.: 192.168.0.1'})}${inp('gw.user','Usuário')}${inp('gw.senha','Senha',{sec:1})}</div>
+     <div style="margin-top:12px"><label>Mapeamento de portas</label>${rows('gw.portas',[['p','Porta'],['f','Ligação']],'Porta')}</div>
+     <div style="margin-top:12px"><label>Funções do gateway</label>${area('gw.funcoes','Uma por linha. Ex.:\nRoteamento da rede\nDistribuição DHCP')}</div>
+    ${tit('Estrutura da rede')}<div class="grid g2">${inp('rede.faixa','Rede configurada',{ph:'Ex.: 192.168.0.0/24'})}${inp('rede.dns','DNS')}${inp('rede.dhcpIni','DHCP: início')}${inp('rede.dhcpFim','DHCP: fim')}</div>
+    ${tit('Equipamentos com IP fixo')}${rows('ips',[['tipo','Tipo (servidor, impressora...)'],['nome','Local / nome'],['ip','IP']],'Equipamento')}
+    ${tit('Access Points')}${rows('aps',[['nome','Local'],['modelo','Modelo'],['ip','IP']],'Access Point')}
+     <div class="grid g2" style="margin-top:12px">${inp('apUser','Usuário dos APs')}${inp('apSenha','Senha dos APs',{sec:1})}</div>
+    ${tit('Redes Wi-Fi')}${rows('wifi',[['ssid','Nome da rede (SSID)'],['senha','Senha',1],['uso','Uso (clientes, interno)']],'Rede Wi-Fi')}
+    ${tit('Outros acessos')}${rows('extras',[['nome','Sistema (AnyDesk, DVR...)'],['acesso','Endereço / ID'],['user','Usuário'],['senha','Senha',1]],'Acesso')}
+    ${tit('Checklist')}<div class="hint" style="margin:-4px 0 8px">Só os itens marcados aparecem no PDF. <a class="link" id="v-todos">Marcar todos</a></div>
+     ${v.check.map((c,i)=>`<div class="v-ck"><input type="checkbox" data-ck="${i}" ${c.ok?'checked':''}><input data-p="check.${i}.t" value="${h(c.t)}" autocomplete="off"><button class="btn sm" data-rm="check" data-i="${i}" title="Remover">×</button></div>`).join('')}<button class="btn sm" data-add="check" data-novo="${h(JSON.stringify({t:'',ok:true}))}">+ Item</button>
+    ${tit('Recomendações e próximos passos')}${area('recom','Uma por linha. Ex.:\nTrocar o cabo da impressora do bar')}
+    <label class="chk" style="margin-top:18px"><input type="checkbox" id="v-senhas" ${v.senhas?'checked':''}> Mostrar as senhas no PDF</label>`;
+    const f=$('#v-form');
+    f.querySelectorAll('[data-p]').forEach(el=>{el.oninput=()=>{visSet(v,el.dataset.p,el.value);prevD()};if(el.dataset.sec){el.onfocus=()=>el.type='text';el.onblur=()=>el.type='password'}});
+    f.querySelectorAll('[data-ck]').forEach(el=>el.onchange=()=>{v.check[el.dataset.ck].ok=el.checked;prevD()});
+    f.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{visGet(v,b.dataset.rm).splice(+b.dataset.i,1);draw();prevD()});
+    f.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const k=b.dataset.add,l=visGet(v,k);l.push(JSON.parse(b.dataset.novo));draw();prevD();const n=$('#v-form').querySelector(`[data-p^="${k}.${l.length-1}."]`);if(n)n.focus()});
+    $('#v-todos').onclick=()=>{v.check.forEach(c=>c.ok=true);draw();prevD()};
+    $('#v-senhas').onchange=e=>{v.senhas=e.target.checked;prevD()};
+    $('#v-loja').onchange=e=>{v.lojaId=e.target.value;draw();prevD()};
+  };
+  const salvar=()=>{
+    if(!v.lojaId&&!(v.avulso.nome||'').trim()){alert('Informe o nome do cliente.');return false}
+    if(!v.data){alert('Informe a data da visita.');return false}
+    const novo=!v.id;if(novo){v.id=uid();v.num=proxNumVis(v.data)}
+    v.atualizado=nowLocal();S.visitas=S.visitas||[];
+    const i=S.visitas.findIndex(x=>x.id===v.id),copia=JSON.parse(JSON.stringify(v));
+    if(i<0)S.visitas.push(copia);else S.visitas[i]=copia;
+    clearTimeout(window._vp);VSUJO=false;save();
+    if(novo)visEditor();else prev();
+    return true;
+  };
+  $('#v-volta').onclick=()=>{if(VSUJO&&!confirm('Sair sem salvar as alterações?'))return;VSUJO=false;VEDIT=null;go('visitas')};
+  $('#v-farejo').onclick=()=>visPreencher(v.lojaId);
+  $('#v-save').onclick=()=>{if(salvar())toast('Documentação '+v.num+' salva')};
+  $('#v-print').onclick=()=>{if(salvar())setTimeout(()=>{const t=document.title;document.title=`Documentacao tecnica - ${clienteOrc(v).nome} - ${v.data}`;window.print();document.title=t},300)};
+  if(v.id)$('#v-del').onclick=()=>{if(confirm('Excluir a documentação '+v.num+'? Não dá para desfazer.')){S.visitas=S.visitas.filter(x=>x.id!==v.id);VSUJO=false;VEDIT=null;save();go('visitas')}};
+  draw();prev();
 }
 
 /* ================== CONFIG ================== */
