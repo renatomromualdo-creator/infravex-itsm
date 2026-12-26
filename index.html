@@ -188,6 +188,8 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
 
 /* ===== DOCUMENTAÇÃO DE VISITAS ===== */
 .v-row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr)) 32px;gap:6px;margin-bottom:6px;align-items:center}
+/* senha de cliente: oculta sem type=password, para o navegador não colar nela o login salvo do app */
+.masc:not(:focus):not(:placeholder-shown){-webkit-text-security:disc}
 .vf-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) 130px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
 .vf-row .muted{font-size:12px}
 @media (max-width:560px){.vf-row{grid-template-columns:1fr 1fr}.vf-row>div{grid-column:1/-1}}
@@ -1906,11 +1908,10 @@ function editDoc(lojaId,id){
     l.docsAtualizado=nowLocal();save();VIEWS[VIEW]();
   });
   const draw=()=>{
-    $('#d-campos').innerHTML=campos.map((c,i)=>`<div class="doc-row"><input data-i="${i}" data-k="k" value="${h(c.k)}" placeholder="Nome (ex.: IP, Usuário, Senha)"><input data-i="${i}" data-k="v" value="${h(c.v)}" placeholder="Valor" type="${c.s?'password':'text'}" autocomplete="off"><label class="chk"><input type="checkbox" data-i="${i}" data-k="s" ${c.s?'checked':''}> Senha</label><button class="btn sm" data-rm="${i}" title="Remover campo">×</button></div>`).join('');
+    $('#d-campos').innerHTML=campos.map((c,i)=>`<div class="doc-row"><input data-i="${i}" data-k="k" value="${h(c.k)}" placeholder="Nome (ex.: IP, Usuário, Senha)"><input data-i="${i}" data-k="v" value="${h(c.v)}" placeholder="Valor" type="text"${c.s?' class="masc"':''} autocomplete="off"><label class="chk"><input type="checkbox" data-i="${i}" data-k="s" ${c.s?'checked':''}> Senha</label><button class="btn sm" data-rm="${i}" title="Remover campo">×</button></div>`).join('');
     $('#d-campos').querySelectorAll('input').forEach(inp=>{
       if(inp.type==='checkbox')inp.onchange=()=>{campos[inp.dataset.i].s=inp.checked;draw()};
-      else{inp.oninput=()=>campos[inp.dataset.i][inp.dataset.k]=inp.value;
-        if(inp.dataset.k==='v'){inp.onfocus=()=>inp.type='text';inp.onblur=()=>{if(campos[inp.dataset.i].s)inp.type='password'}}}
+      else inp.oninput=()=>campos[inp.dataset.i][inp.dataset.k]=inp.value;
     });
     $('#d-campos').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{campos.splice(+b.dataset.rm,1);draw()});
   };
@@ -2173,10 +2174,10 @@ VIEWS.visitas=(arg)=>{
 };
 function visEditor(){
   const v=VEDIT;
-  const inp=(p,l,o={})=>`<div${o.full?' style="grid-column:1/-1"':''}><label>${l}</label><input data-p="${p}" type="${o.sec?'password':o.type||'text'}"${o.sec?' data-sec="1"':''} value="${h(visGet(v,p))}" placeholder="${h(o.ph||'')}" autocomplete="off"></div>`;
+  const inp=(p,l,o={})=>`<div${o.full?' style="grid-column:1/-1"':''}><label>${l}</label><input data-p="${p}" type="${o.type||'text'}"${o.sec?' class="masc"':''} value="${h(visGet(v,p))}" placeholder="${h(o.ph||'')}" autocomplete="off"></div>`;
   const area=(p,ph)=>`<textarea data-p="${p}" placeholder="${h(ph)}">${h(visGet(v,p))}</textarea>`;
   const tit=t=>`<div class="section-t" style="margin:20px 0 8px">${t}</div>`;
-  const rows=(key,cols,add)=>`<div data-lista="${key}">${visGet(v,key).map((r,i)=>`<div class="v-row" style="--n:${cols.length}">${cols.map(([k,ph,s])=>`<input data-p="${key}.${i}.${k}" type="${s?'password':'text'}"${s?' data-sec="1"':''} value="${h(r[k])}" placeholder="${h(ph)}" title="${h(ph)}" autocomplete="off">`).join('')}<button class="btn sm" data-rm="${key}" data-i="${i}" title="Remover">×</button></div>`).join('')}</div><button class="btn sm" data-add="${key}" data-novo="${h(JSON.stringify(Object.fromEntries(cols.map(c=>[c[0],'']))))}">+ ${add}</button>`;
+  const rows=(key,cols,add)=>`<div data-lista="${key}">${visGet(v,key).map((r,i)=>`<div class="v-row" style="--n:${cols.length}">${cols.map(([k,ph,s])=>`<input data-p="${key}.${i}.${k}" type="text"${s?' class="masc"':''} value="${h(r[k])}" placeholder="${h(ph)}" title="${h(ph)}" autocomplete="off">`).join('')}<button class="btn sm" data-rm="${key}" data-i="${i}" title="Remover">×</button></div>`).join('')}</div><button class="btn sm" data-add="${key}" data-novo="${h(JSON.stringify(Object.fromEntries(cols.map(c=>[c[0],'']))))}">+ ${add}</button>`;
   $('#main').innerHTML=`<h1 class="page">${v.id?'Documentação '+h(v.num):'Nova documentação de visita'}</h1><p class="sub">Preencha o que tiver: seções vazias não aparecem no PDF.</p>
   <div class="toolbar"><button class="btn" id="v-volta">← Voltar</button><div class="spacer"></div>${v.id?'<button class="btn danger" id="v-del">Excluir</button>':''}<button class="btn" id="v-farejo">Preencher com o farejador</button><button class="btn" id="v-save">Salvar</button><button class="btn primary" id="v-print">Salvar e gerar PDF</button></div>
   <div class="orc-wrap"><div class="card orc-form no-print" id="v-form"></div><div class="report-wrap orc-prev"><div class="rch-doc" id="v-prev"></div></div></div>`;
@@ -2203,7 +2204,7 @@ function visEditor(){
     ${tit('Recomendações e próximos passos')}${area('recom','Uma por linha. Ex.:\nTrocar o cabo da impressora do bar')}
     <label class="chk" style="margin-top:18px"><input type="checkbox" id="v-senhas" ${v.senhas?'checked':''}> Mostrar as senhas no PDF</label>`;
     const f=$('#v-form');
-    f.querySelectorAll('[data-p]').forEach(el=>{el.oninput=()=>{visSet(v,el.dataset.p,el.value);prevD()};if(el.dataset.sec){el.onfocus=()=>el.type='text';el.onblur=()=>el.type='password'}});
+    f.querySelectorAll('[data-p]').forEach(el=>{el.oninput=()=>{visSet(v,el.dataset.p,el.value);prevD()}});
     f.querySelectorAll('[data-ck]').forEach(el=>el.onchange=()=>{v.check[el.dataset.ck].ok=el.checked;prevD()});
     f.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{visGet(v,b.dataset.rm).splice(+b.dataset.i,1);draw();prevD()});
     f.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const k=b.dataset.add,l=visGet(v,k);l.push(JSON.parse(b.dataset.novo));draw();prevD();const n=$('#v-form').querySelector(`[data-p^="${k}.${l.length-1}."]`);if(n)n.focus()});
