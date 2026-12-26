@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.10'
+$VERSAO = '1.11'
 if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
@@ -313,10 +313,83 @@ function Add-Portas($aps) {
   }
 }
 
+# ---------------- identificação (só no notebook; preenche a "Doc. de visitas" do app) ----------------
+# Operadora: descobre o IP público e consulta por DNS (Team Cymru) de qual provedor ele é.
+function Get-Operadora {
+  try {
+    $t = [string](Invoke-WebRequest 'https://1.1.1.1/cdn-cgi/trace' -UseBasicParsing -TimeoutSec 8).Content
+    if ($t -notmatch '(?m)^ip=(\d+)\.(\d+)\.(\d+)\.(\d+)\s*$') { return '' }
+    $rev = "$($Matches[4]).$($Matches[3]).$($Matches[2]).$($Matches[1])"
+    $txt = { param($n) (@(Resolve-DnsName $n -Type TXT -DnsOnly -QuickTimeout -ErrorAction Stop | Where-Object { $_.Strings })[0].Strings) -join '' }
+    $asn = ((((& $txt "$rev.origin.asn.cymru.com") -split '\|')[0]).Trim() -split '\s+')[0]
+    if ($asn -notmatch '^\d+$') { return '' }
+    $nome = (((& $txt "AS$asn.asn.cymru.com") -split '\|')[-1]).Trim() -replace ',\s*[A-Z]{2}$', ''
+    if ($nome -match 'TELEF.NICA') { return 'Vivo' }
+    if ($nome -match '\bCLARO\b') { return 'Claro' }
+    if ($nome -match '^TIM\b') { return 'TIM' }
+    return $nome
+  } catch { return '' }
+}
+# Resposta do protocolo de descoberta da Ubiquiti (UDP 10001): cabeçalho de 4 bytes e campos tipo/tamanho/valor
+function ConvertFrom-Ubiquiti([byte[]]$b) {
+  $r = @{ nome = ''; modelo = '' }; $cod = ''
+  if (-not $b -or $b.Length -lt 7 -or @(1, 2) -notcontains [int]$b[0]) { return $null }
+  $i = 4
+  while ($i + 3 -le $b.Length) {
+    $tp = [int]$b[$i]; $n = 256 * [int]$b[$i + 1] + [int]$b[$i + 2]; $i += 3
+    if ($i + $n -gt $b.Length) { break }
+    if ($n -and @(0x0B, 0x0C, 0x14, 0x15) -contains $tp) {
+      $s = ([Text.Encoding]::UTF8.GetString($b, $i, $n) -replace '[\x00-\x1F]', '').Trim()
+      if ($tp -eq 0x0B) { $r.nome = $s } elseif ($tp -eq 0x14) { $r.modelo = $s } else { $cod = $s }
+    }
+    $i += $n
+  }
+  if (-not $r.modelo) { $r.modelo = $cod }
+  if (-not $r.nome -and -not $r.modelo) { return $null }
+  return $r
+}
+function Get-TituloWeb([string]$html) {
+  if ($html -match 'RouterOS\s+v?(\d[\w.]*)') { return "MikroTik RouterOS $($Matches[1])" }
+  if ($html -match '(?is)<title[^>]*>(.*?)</title>') {
+    $s = ([Net.WebUtility]::HtmlDecode($Matches[1]) -replace '\s+', ' ').Trim()
+    if ($s -match '^(index|home|login|untitled|document|web ?service|.*(not found|forbidden|unauthorized|error|bad request|redirect).*)$') { return '' }
+    return $s.Substring(0, [math]::Min(60, $s.Length))
+  }
+  return ''
+}
+# Só leitura: pergunta aos equipamentos Ubiquiti quem são e lê o título da página inicial dos que têm página web. Não envia senha.
+function Add-Identidade($aps) {
+  $porIp = @{}; foreach ($a in $aps) { $porIp[$a.ip] = $a }
+  $u = $null
+  try {
+    $u = New-Object Net.Sockets.UdpClient 0
+    $u.Client.IOControl(-1744830452, [byte[]](0, 0, 0, 0), $null) | Out-Null  # ignora "porta inalcançável"
+    foreach ($a in $aps) { try { [void]$u.Send([byte[]](1, 0, 0, 0), 4, $a.ip, 10001) } catch {} }
+    $fim = (Get-Date).AddSeconds(2)
+    while ((Get-Date) -lt $fim) {
+      if (-not $u.Available) { Start-Sleep -Milliseconds 50; continue }
+      $de = New-Object Net.IPEndPoint ([Net.IPAddress]::Any, 0)
+      try { $id = ConvertFrom-Ubiquiti ($u.Receive([ref]$de)) } catch { continue }
+      $a = $porIp[$de.Address.ToString()]
+      if ($a -and $id) { $a.fab = 'Ubiquiti'; if ($id.modelo) { $a.modelo = "Ubiquiti $($id.modelo)" }; if ($id.nome) { $a.nome = $id.nome } }
+    }
+  } catch {} finally { if ($u) { $u.Close() } }
+  try {
+    Add-Type -AssemblyName System.Net.Http
+    $hc = New-Object Net.Http.HttpClient; $hc.Timeout = [TimeSpan]::FromSeconds(4); $hc.MaxResponseContentBufferSize = 300000
+    $ts = foreach ($a in @($aps | Where-Object { -not $_.modelo -and $_.portas -contains 80 } | Select-Object -First 60)) { [pscustomobject]@{ a = $a; t = $hc.GetStringAsync("http://$($a.ip)/") } }
+    if (@($ts).Count) { try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($ts | ForEach-Object { $_.t }), 6000) } catch {} }
+    foreach ($x in $ts) { if ($x.t.Status -eq 'RanToCompletion') { $m = Get-TituloWeb $x.t.Result; if ($m) { $x.a.modelo = $m } } }
+    $hc.Dispose()
+  } catch {}
+  foreach ($a in $aps) { if (-not $a.modelo -and $a.portas -contains 8291) { $a.modelo = 'MikroTik' } }
+}
 function Get-TipoProvavel($a, $gw) {
   $p = $a.portas
   if ($a.ip -eq $gw) { return 'Roteador / Firewall' }
   if ($p -contains 8291) { return 'Roteador / Firewall' }
+  if ($a.fab -eq 'Ubiquiti') { if ($a.modelo -match '^Ubiquiti (UAP|U\d|UAL|UAC|UFL|E7|NanoHD|LiteAP)') { return 'Antena Wi-Fi' }; if ($a.modelo -match '^Ubiquiti (US|USW|USL|USM|EdgeSwitch)') { return 'Switch' } }
+  if ($a.modelo -match '\bEAP\d{3}') { return 'Antena Wi-Fi' }
   if ($p -contains 9100) { return 'Impressora' }
   if (($p -contains 37777) -or ($p -contains 34567) -or ($p -contains 8000) -or ($p -contains 554)) { return 'Câmera / DVR' }
   if (($p -contains 3389) -and (($p -contains 1433) -or ($p -contains 3306) -or ($p -contains 5432))) { return 'Servidor' }
@@ -664,13 +737,19 @@ try {
   $var = Get-Aparelhos $rede
   Write-Passo "$($var.lista.Count) aparelho(s) encontrados. Lendo nomes e portas..."
   if ($var.lista.Count) { Add-Nomes $var.lista; Add-Portas $var.lista }
+  $oper = ''
+  if (-not $Servidor) {
+    Write-Passo 'Identificando operadora e modelos dos equipamentos...'
+    $oper = Get-Operadora
+    if ($var.lista.Count) { Add-Identidade $var.lista }
+  }
 
   $res = [ordered]@{
     v = 1; versao = $VERSAO; lojaId = $lojaId; data = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss'); notebook = $env:COMPUTERNAME
     origem = $(if ($Servidor) { 'servidor' } else { 'notebook' }); download = [bool]$fazDown
     rede = [ordered]@{ ip = $rede.ip; prefixo = $rede.prefixo; gateway = $rede.gateway; gwMac = $rede.gwMac; dns = @($rede.dns); adaptador = $rede.adaptador; tipo = $rede.tipo; velLink = $rede.velLink; dhcp = $rede.dhcp }
     wifi = $wifi
-    internet = [ordered]@{ gw = $pGw; ext = $pExt; dns = $dns; down = $down }
+    internet = [ordered]@{ gw = $pGw; ext = $pExt; dns = $dns; down = $down; operadora = $oper }
     faixa = [ordered]@{ rede = $var.faixa; capacidade = $var.capacidade; limitada = $var.limitada }
     aparelhos = @($var.lista)
     correcoes = @($correcoes)
@@ -706,7 +785,7 @@ try {
     foreach ($c in $correcoes) { Write-Log (($(if ($c.ok) { 'corrigido: ' } else { 'tentativa: ' })) + $c.titulo) }
     $nA = @($res.achados | Where-Object { $_.sev -eq 'alto' }).Count; $nM = @($res.achados | Where-Object { $_.sev -eq 'medio' }).Count
     Write-Log "ok: $lojaNome • $($var.lista.Count) aparelhos • $nA problema(s), $nM atenção • $($res.duracao) s"
-    if (-not $Auto) { Write-Host ''; Write-Host '  ✓ Farejada salva no app (menu Farejador).' -ForegroundColor Green }
+    if (-not $Auto) { Write-Host ''; Write-Host '  ✓ Farejada salva no app (menu Farejador).' -ForegroundColor Green; Write-Host '    Para a documentação da visita: no app, abra a farejada e clique em Gerar documentação.' -ForegroundColor Gray }
   } else { Write-Host ''; Write-Host "  Modo teste: resultado salvo em $arq" -ForegroundColor Green }
 } catch {
   $msgErro = $_.Exception.Message
