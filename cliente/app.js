@@ -49,7 +49,7 @@ function telaLogin(msg, usuario) {
         sairLocal(); try { (pub ? sessionStorage : localStorage).setItem(CH, r.r.token); } catch (e) {}
         abrir(); return;
       }
-      if (r.ok) { enviar({ sess: r.r.token, fn: 'sair', args: [] }).catch(() => {}); av.textContent = 'Este usuário não é de cliente. Use o app da Infravex.'; }
+      if (r.ok) { if (r.r.token) enviar({ sess: r.r.token, fn: 'sair', args: [] }).catch(() => {}); av.textContent = 'Este usuário não é de cliente. Use o app da Infravex.'; }
       else av.textContent = r.erro === 'bloqueado' ? 'Muitas tentativas com erro. Aguarde 15 minutos.' : r.erro === 'login' ? 'Usuário ou senha incorretos.' : 'Não foi possível entrar agora. Tente de novo em instantes.';
     } catch (e) { av.textContent = 'Sem conexão. Verifique a internet e tente de novo.'; }
     if (b.isConnected) { b.disabled = false; b.textContent = 'Entrar'; $('#s').value = ''; }
