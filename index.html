@@ -190,6 +190,11 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
 .v-row{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr)) 32px;gap:6px;margin-bottom:6px;align-items:center}
 /* senha de cliente: oculta sem type=password, para o navegador não colar nela o login salvo do app */
 .masc:not(:focus):not(:placeholder-shown){-webkit-text-security:disc}
+.cf-bg{z-index:60}.cf-dlg{max-width:460px}.cf-dlg .masc:not(:placeholder-shown){-webkit-text-security:disc}
+.cf-msg{color:#b91c1c;font-size:13px;min-height:18px;margin:10px 0 0}
+.cf-cod{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:4px 0 10px;font:600 17px Consolas,monospace;text-align:center}
+.cf-cod span{background:#f1f5f9;border:1px solid var(--line,#e2e8f0);border-radius:8px;padding:8px 2px;color:#0f172a}
+.cf-lst{max-height:96px;overflow:auto}
 .vf-row{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.2fr) 130px;gap:8px;align-items:center;padding:7px 0;border-top:1px solid var(--line);font-size:13px}
 .vf-row .muted{font-size:12px}
 @media (max-width:560px){.vf-row{grid-template-columns:1fr 1fr}.vf-row>div{grid-column:1/-1}}
@@ -486,11 +491,12 @@ try{localStorage.removeItem('infravex-itsm-chave')}catch(e){}
 /* computador compartilhado: sessão só nesta aba (sessionStorage) e nenhum dado guardado no aparelho */
 const pubMode=()=>{try{return !!sessionStorage.getItem(SESS)}catch(e){return false}};
 const sessao=()=>{try{return sessionStorage.getItem(SESS)||localStorage.getItem(SESS)||''}catch(e){return ''}};
-function limparSessao(){try{sessionStorage.removeItem(SESS);localStorage.removeItem(SESS);localStorage.removeItem(KEY)}catch(e){}}
+function limparSessao(){CF=null;try{sessionStorage.removeItem(SESS);localStorage.removeItem(SESS);localStorage.removeItem(KEY)}catch(e){}}
 if(API){const m=document.createElement('meta');m.httpEquiv='Content-Security-Policy';
   m.content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'";
   document.head.prepend(m)}
 let S=null,VER=0,pending=null,saving=false,dirty=false;
+let CF=null,cfUso=0; // cofre de senhas: chave aberta, só na memória
 const cache=()=>{if(API&&pubMode())return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const fromCache=()=>{if(API&&pubMode())return null;try{return JSON.parse(localStorage.getItem(KEY))}catch(e){return null}};
 function setSync(t,c){document.querySelectorAll('.sync').forEach(e=>{e.textContent=t;e.className='sync '+(c||'')})}
@@ -2196,6 +2202,175 @@ function fjTornarCliente(av){
   $('#tc-cli').onchange=sync;sync();
 }
 
+/* ================== COFRE DE SENHAS ==================
+   As senhas dos clientes (Documentação e Doc. de visitas) são cifradas neste aparelho antes de ir para o Drive.
+   Uma chave aleatória (AES-256-GCM) cifra as senhas; ela fica guardada em S.cofre embrulhada duas vezes:
+   uma com a senha do cofre e outra com o código de recuperação (PBKDF2-SHA256).
+   A senha, o código e a chave aberta nunca são gravados nem enviados: a chave vive só na memória da aba. */
+const CF_PRE='cf1:',CF_IT=600000,CF_MIN=12,CF_OCIOSO=15*60000,CF_ABC='0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const cfB64=b=>{let s='';new Uint8Array(b).forEach(x=>{s+=String.fromCharCode(x)});return btoa(s)};
+const cfUnb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const cfRand=n=>crypto.getRandomValues(new Uint8Array(n));
+const cfTxt=s=>new TextEncoder().encode(s);
+const cfE=v=>typeof v==='string'&&v.startsWith(CF_PRE);
+const cfSec=c=>!!c.s||SECRET_RE.test(c.k||'');
+const cfCodNorm=s=>String(s||'').toUpperCase().replace(/O/g,'0').replace(/[IL]/g,'1').replace(/[^0-9A-Z]/g,'');
+const cfNovoCod=()=>[...cfRand(32)].map(x=>CF_ABC[x%32]).join('').match(/.{4}/g).join('-');
+const cfChave=raw=>crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+async function cfKek(seg,sal,it){
+  const m=await crypto.subtle.importKey('raw',cfTxt(seg.normalize('NFKC')),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:sal,iterations:it},m,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+async function cfEmbrulha(raw,seg,id){
+  const sal=cfRand(16),iv=cfRand(12),k=await cfKek(seg,sal,CF_IT);
+  return {it:CF_IT,sal:cfB64(sal),iv:cfB64(iv),ct:cfB64(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:cfTxt(id)},k,raw))};
+}
+async function cfDesembrulha(w,seg,id){ // falha se a senha (ou o código) estiver errada
+  const k=await cfKek(seg,cfUnb64(w.sal),w.it);
+  return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:cfUnb64(w.iv),additionalData:cfTxt(id)},k,cfUnb64(w.ct)));
+}
+async function cfCifra(key,id,v){
+  const iv=cfRand(12),ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:cfTxt(id)},key,cfTxt(v))),j=new Uint8Array(12+ct.length);
+  j.set(iv);j.set(ct,12);return CF_PRE+cfB64(j);
+}
+async function cfDecifra(key,id,v){
+  const j=cfUnb64(v.slice(CF_PRE.length));
+  return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:j.slice(0,12),additionalData:cfTxt(id)},key,j.slice(12)));
+}
+/* chave aberta: só vale para o cofre que está nos dados agora e até 15 min sem uso */
+function cfAberto(){
+  if(CF&&(!S||!S.cofre||CF.id!==S.cofre.id||Date.now()-cfUso>CF_OCIOSO))CF=null;
+  return !!CF;
+}
+const cfEnc=async v=>!v||cfE(v)||!S.cofre?v:cfCifra(CF.key,CF.id,v);
+const cfDec=async v=>cfE(v)?cfDecifra(CF.key,CF.id,v):v;
+/* onde ficam as senhas: lista de [objeto, campo] */
+const cfAlvosItem=it=>[...(it.campos||[]).filter(cfSec).map(c=>[c,'v']),...(it.ns?[[it,'nota']]:[])].filter(([o,k])=>o[k]);
+const cfAlvosVis=v=>[[v.gw||{},'senha'],[v,'apSenha'],...(v.wifi||[]).map(x=>[x,'senha']),...(v.extras||[]).map(x=>[x,'senha'])].filter(([o,k])=>o[k]);
+const cfAlvos=d=>[...(d.lojas||[]).flatMap(l=>(l.docs||[]).flatMap(cfAlvosItem)),...(d.visitas||[]).flatMap(cfAlvosVis)];
+async function cfTrocar(alvos,fn){const n=await Promise.all(alvos.map(([o,k])=>fn(o[k])));alvos.forEach(([o,k],i)=>{o[k]=n[i]})}
+/* cifra o que estiver aberto (ex.: gravado por um aparelho com a versão antiga do app) */
+async function cfVarrer(){
+  const d=S,al=cfAlvos(d).filter(([o,k])=>!cfE(o[k]));if(!al.length)return;
+  const v=al.map(([o,k])=>o[k]),n=await Promise.all(v.map(cfEnc));
+  if(S!==d||!cfAberto())return;
+  al.forEach(([o,k],i)=>{if(o[k]===v[i])o[k]=n[i];if(k==='v')o.s=true});save(true);
+}
+/* janela do cofre: fica por cima das outras e não mexe no que está aberto embaixo */
+let _cfFecha=null;
+window.addEventListener('keydown',e=>{if(e.key==='Escape'&&_cfFecha){e.preventDefault();e.stopImmediatePropagation();_cfFecha()}},true);
+function cfJanela(tit,html,botao,enviar,fechou){
+  const d=document.createElement('div');d.className='modal-bg cf-bg';
+  d.innerHTML=`<form class="modal cf-dlg" autocomplete="off"><h2>${tit}</h2>${html}<p class="cf-msg" role="alert"></p><div class="actions"><button type="button" class="btn" data-x>Cancelar</button><button type="submit" class="btn primary">${botao}</button></div></form>`;
+  document.body.appendChild(d);
+  const fim=()=>{d.querySelectorAll('input').forEach(i=>{i.value=''});d.remove();_cfFecha=null},b=d.querySelector('[type=submit]'),msg=t=>{d.querySelector('.cf-msg').textContent=t||''};
+  let ocup=false;
+  _cfFecha=()=>{if(ocup)return;fim();if(fechou)fechou()};
+  d.querySelector('[data-x]').onclick=()=>_cfFecha&&_cfFecha();
+  d.querySelector('form').onsubmit=async ev=>{ev.preventDefault();if(ocup)return;ocup=true;b.disabled=true;b.textContent='Aguarde...';msg('');
+    try{const r=await enviar(i=>d.querySelector(i),fim);if(typeof r==='string')msg(r)}catch(e){msg('Erro: '+(e.message||e))}
+    ocup=false;b.disabled=false;b.textContent=botao};
+  const i=d.querySelector('input');if(i)i.focus();
+  return d;
+}
+const cfInp=(id,l,ph)=>`<div style="margin-top:12px"><label for="${id}">${l}</label><input id="${id}" class="masc" type="text" placeholder="${ph||' '}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200"></div>`;
+const cfFraca=(a,b)=>a.length<CF_MIN?`Use pelo menos ${CF_MIN} caracteres. Uma frase curta é fácil de lembrar.`:new Set(a).size<6?'Senha muito repetida. Misture mais letras e números.':a!==b?'As senhas não conferem.':'';
+/* abre o cofre; devolve true se abriu (ou se ainda não existe cofre) */
+let _cfPed=null;
+function cofreAbrir(){
+  if(!S.cofre||cfAberto())return Promise.resolve(true);
+  if(_cfPed)return _cfPed;
+  return _cfPed=new Promise(res=>{
+    const fim=ok=>{_cfPed=null;res(ok);cfTela()};
+    const d=cfJanela('Abrir o cofre de senhas',`<p class="hint">Digite a senha do cofre para ver as senhas dos clientes. Ele tranca sozinho depois de 15 minutos sem uso.</p>${cfInp('cf-s','Senha do cofre')}<p class="hint"><a class="link" id="cf-esq">Esqueci a senha do cofre</a></p>`,'Abrir',async(q,fecha)=>{
+      const seg=q('#cf-s').value,c=S.cofre;if(!seg)return 'Digite a senha do cofre.';
+      let raw;try{raw=await cfDesembrulha(c.senha,seg,c.id)}catch(e){q('#cf-s').select();return 'Senha do cofre incorreta.'}
+      cfUso=Date.now();CF={id:c.id,key:await cfChave(raw)};raw.fill(0);
+      fecha();fim(cfAberto());cfVarrer().catch(()=>{});
+    },()=>fim(false));
+    d.querySelector('#cf-esq').onclick=()=>{_cfFecha();cfRecuperar()};
+  });
+}
+/* troca a senha do cofre usando a senha atual ou o código de recuperação */
+function cfNovaSenha(tit,campo,wrap,erro,norm){
+  cfJanela(tit,`${campo}${cfInp('cf-n1','Nova senha do cofre',`Pelo menos ${CF_MIN} caracteres`)}${cfInp('cf-n2','Repita a nova senha')}`,'Salvar',async(q,fecha)=>{
+    const c=S.cofre,nova=q('#cf-n1').value,f=cfFraca(nova,q('#cf-n2').value);if(f)return f;
+    let raw;try{raw=await cfDesembrulha(c[wrap],norm(q('#cf-a').value),c.id)}catch(e){return erro}
+    const w=await cfEmbrulha(raw,nova,c.id),key=await cfChave(raw);raw.fill(0);
+    if(!S.cofre||S.cofre.id!==c.id)return 'Os dados mudaram em outro aparelho. Tente de novo.';
+    S.cofre={...S.cofre,senha:w,atualizado:nowLocal()};cfUso=Date.now();CF={id:c.id,key};save();fecha();cfTela();toast('Senha do cofre trocada',3000);
+  });
+}
+const cfRecuperar=()=>cfNovaSenha('Recuperar o cofre',`<p class="hint">Use o código de recuperação que você guardou quando criou o cofre.</p>`+cfInp('cf-a','Código de recuperação','XXXX-XXXX-...').replace(' class="masc"',''),'rec','Código de recuperação incorreto.',cfCodNorm);
+const cfMudar=()=>cfNovaSenha('Trocar a senha do cofre',cfInp('cf-a','Senha atual do cofre'),'senha','Senha atual incorreta.',x=>x);
+const cfCodHtml=cod=>`<div class="cf-cod" id="cf-cod">${cod.split('-').map(x=>`<span>${x}</span>`).join('')}</div><button type="button" class="btn sm" id="cf-cop">Copiar código</button>
+  <p class="hint">Anote no papel ou guarde no seu gerenciador de senhas, <b>fora deste computador e do seu Google Drive</b>. Ele não aparece de novo. Se você esquecer a senha do cofre e perder este código, as senhas dos clientes não podem ser recuperadas por ninguém.</p>
+  <div style="margin-top:12px"><label for="cf-c">Para confirmar que anotou, digite os 4 últimos caracteres do código</label><input id="cf-c" type="text" autocomplete="off" maxlength="6" style="max-width:140px"></div>`;
+const cfCodLiga=(d,cod)=>{d.querySelector('#cf-cop').onclick=()=>copyText(cod)};
+const cfCodOk=(q,cod)=>cfCodNorm(q('#cf-c').value)===cod.slice(-4);
+function cfNovoRec(){
+  cfJanela('Gerar novo código de recuperação',`<p class="hint">O código antigo deixa de funcionar.</p>${cfInp('cf-a','Senha do cofre')}`,'Continuar',async(q,fecha)=>{
+    const c=S.cofre;let raw;try{raw=await cfDesembrulha(c.senha,q('#cf-a').value,c.id)}catch(e){return 'Senha do cofre incorreta.'}
+    const cod=cfNovoCod(),w=await cfEmbrulha(raw,cfCodNorm(cod),c.id);raw.fill(0);fecha();
+    cfCodLiga(cfJanela('Guarde o novo código de recuperação',cfCodHtml(cod),'Já guardei',async(q2,fecha2)=>{
+      if(!cfCodOk(q2,cod))return 'Os 4 últimos caracteres não conferem.';
+      if(!S.cofre||S.cofre.id!==c.id)return 'Os dados mudaram em outro aparelho. Feche e gere de novo.';
+      S.cofre={...S.cofre,rec:w,atualizado:nowLocal()};save();fecha2();cfTela();toast('Novo código valendo',3000);
+    }),cod);
+  });
+}
+/* cria o cofre: só troca as senhas pelos textos cifrados depois de provar que todas abrem de volta */
+async function cfCriar(seg,cod,itensNota){
+  const d=S;if(d.cofre)throw new Error('já existe um cofre');
+  const id=uid()+uid(),raw=cfRand(32),key=await cfChave(raw);
+  const cofre={v:1,id,criado:nowLocal(),atualizado:nowLocal(),senha:await cfEmbrulha(raw,seg,id),rec:await cfEmbrulha(raw,cfCodNorm(cod),id)};
+  for(const [w,s] of [[cofre.senha,seg],[cofre.rec,cfCodNorm(cod)]]){const r=await cfDesembrulha(w,s,id);if(cfB64(r)!==cfB64(raw))throw new Error('a conferência da chave falhou; nada foi alterado')}
+  const al=[...cfAlvos(d),...itensNota.map(it=>[it,'nota'])],v=al.map(([o,k])=>o[k]),n=[];
+  if(v.some(cfE))throw new Error('há senhas cifradas por outro cofre');
+  for(const x of v){const c=await cfCifra(key,id,x);if(await cfDecifra(key,id,c)!==x)throw new Error('a conferência de uma senha falhou; nada foi alterado');n.push(c)}
+  raw.fill(0);
+  if(S!==d||al.some(([o,k],i)=>o[k]!==v[i]))throw new Error('os dados mudaram em outro aparelho; nada foi alterado. Tente de novo');
+  al.forEach(([o,k],i)=>{o[k]=n[i];if(k==='v')o.s=true});itensNota.forEach(it=>{it.ns=true});
+  d.cofre=cofre;cfUso=Date.now();CF={id,key};save();return id;
+}
+const cfNotas=()=>S.lojas.flatMap(l=>(l.docs||[]).filter(it=>!it.ns&&SECRET_RE.test(it.nota||'')).map(it=>({l,it})));
+function cofreCriar(){
+  if(S.cofre)return;
+  const nt=cfNotas(),n=cfAlvos(S).length;
+  cfJanela('Criar o cofre de senhas',`<p class="hint">As <b>${n}</b> senhas guardadas na Documentação e nas Doc. de visitas passam a ficar criptografadas. Escolha uma senha <b>diferente</b> da que você usa para entrar no app.</p>
+   ${cfInp('cf-n1','Senha do cofre',`Pelo menos ${CF_MIN} caracteres`)}${cfInp('cf-n2','Repita a senha do cofre')}
+   ${nt.length?`<label class="chk" style="margin-top:14px;white-space:normal;align-items:flex-start"><input type="checkbox" id="cf-nt" checked> <span>Proteger também ${nt.length} observação(ões) que citam senha</span></label><div class="hint cf-lst">${nt.map(x=>h(lojaNome(x.l.id)+': '+x.it.titulo)).join('<br>')}</div>`:''}`,'Continuar',async(q,fecha)=>{
+    const seg=q('#cf-n1').value,f=cfFraca(seg,q('#cf-n2').value);if(f)return f;
+    const comNota=nt.length&&q('#cf-nt').checked,cod=cfNovoCod();fecha();
+    cfCodLiga(cfJanela('Guarde o código de recuperação',cfCodHtml(cod),'Já guardei, criar o cofre',async(q2,fecha2)=>{
+      if(!cfCodOk(q2,cod))return 'Os 4 últimos caracteres não conferem.';
+      const id=await cfCriar(seg,cod,comNota?cfNotas().map(x=>x.it):[]);
+      fecha2();cfTela();if(VIEW==='docs')VIEWS.docs();cfConfirma(id);
+    }),cod);
+  });
+}
+/* avisa se o cofre novo chegou mesmo ao Drive */
+function cfConfirma(id,t=0){
+  if(!S.cofre||S.cofre.id!==id){alert('O cofre NÃO foi criado: os dados mudaram em outro aparelho ao mesmo tempo. Descarte o código que você anotou e crie o cofre de novo.');cfTela();return}
+  if(REMOTE&&(dirty||saving||pending)){if(t===30)alert('O cofre foi criado neste aparelho, mas ainda não foi salvo no Drive. Não feche o app até aparecer "Salvo no Drive".');setTimeout(()=>cfConfirma(id,t+1),1000);return}
+  toast('Cofre criado: as senhas estão criptografadas',4000);
+}
+function cfTrancar(){
+  CF=null;
+  if(VEDIT&&!VSUJO){VEDIT=null;if(VIEW==='visitas')VIEWS.visitas()}
+  if(VIEW==='docs'&&!$('#modal-root').innerHTML)VIEWS.docs();
+  cfTela();
+}
+/* conta como uso qualquer toque ou tecla; passou do tempo, tranca antes de contar */
+['pointerdown','keydown'].forEach(t=>window.addEventListener(t,()=>{if(CF&&Date.now()-cfUso>CF_OCIOSO)cfTrancar();cfUso=Date.now()},true));
+setInterval(()=>{if(CF&&!cfAberto())cfTrancar()},20000);
+const cfChip=()=>!S.cofre?'<button type="button" class="btn sm cf-chip primary" data-cf="criar">🔐 Criar cofre de senhas</button>':cfAberto()?'<button type="button" class="btn sm cf-chip" data-cf="trancar" title="Trancar agora">🔓 Cofre aberto • Trancar</button>':'<button type="button" class="btn sm cf-chip" data-cf="abrir">🔒 Cofre trancado • Abrir</button>';
+const cfCartao=()=>`${S.cofre?`<div class="hint">Criado em ${fmtDT(S.cofre.criado)} • ${cfAlvos(S).filter(([o,k])=>cfE(o[k])).length} senha(s) criptografada(s). Tranca sozinho depois de 15 minutos sem uso e ao fechar o app.</div>`:'<div class="hint">As senhas dos clientes ainda ficam abertas no arquivo do Drive, nos backups e neste aparelho. Com o cofre, elas ficam criptografadas e só abrem com uma senha extra.</div>'}
+  <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${cfChip()}${S.cofre?'<button type="button" class="btn sm" data-cf="mudar">Trocar senha do cofre</button><button type="button" class="btn sm" data-cf="rec">Novo código de recuperação</button><button type="button" class="btn sm" data-cf="esqueci">Esqueci a senha</button>':''}</div>`;
+function cfTela(){const b=$('#cf-box');if(b)b.innerHTML=cfCartao();else document.querySelectorAll('.cf-chip').forEach(x=>{x.outerHTML=cfChip()})}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-cf]');if(!b)return;
+  ({criar:cofreCriar,abrir:cofreAbrir,trancar:cfTrancar,mudar:cfMudar,rec:cfNovoRec,esqueci:cfRecuperar})[b.dataset.cf]()});
+
 /* ================== DOCUMENTAÇÃO ================== */
 const DOC_CATS=['Acesso remoto','Links de internet','Firewall / Roteador','Rede','Wi-Fi','Servidores e PCs','Impressoras','Contas e serviços','Scripts e notas','Outros'];
 const SECRET_RE=/senha|password|chave|token|\bpass\b|psk/i;
@@ -2204,7 +2379,7 @@ VIEWS.docs=(lojaId)=>{
   if(lojaId!==undefined)DLOJA=lojaId;
   if(!S.lojas.length){$('#main').innerHTML='<h1 class="page">Documentação</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
   const q=DQ.trim().toLowerCase();
-  const match=it=>!q||[it.titulo,it.cat,it.nota,...(it.campos||[]).flatMap(c=>[c.k,c.s?'':c.v])].join(' ').toLowerCase().includes(q);
+  const match=it=>!q||[it.titulo,it.cat,it.ns?'':it.nota,...(it.campos||[]).flatMap(c=>[c.k,cfSec(c)?'':c.v])].join(' ').toLowerCase().includes(q);
   const lojas=S.lojas.filter(l=>!DLOJA||l.id===DLOJA).sort((a,b)=>lojaNome(a.id).localeCompare(lojaNome(b.id)));
   const blocks=lojas.map(l=>{
     const items=(l.docs||[]).filter(match);
@@ -2214,19 +2389,19 @@ VIEWS.docs=(lojaId)=>{
       ${byCat.length?byCat.map(([cat,its])=>`<div class="doc-cat">${h(cat)}</div><div class="doc-grid">${its.map(it=>docCard(l,it)).join('')}</div>`).join(''):'<div class="empty">Nenhuma informação cadastrada. Use "+ Item".</div>'}</div>`;
   }).join('');
   $('#main').innerHTML=`<h1 class="page">Documentação</h1><p class="sub">Acessos, rede, Wi-Fi, equipamentos e senhas de cada loja. Senhas ficam ocultas: 👁 mostra e oculta, 📋 copia.</p>
-  <div class="toolbar"><select id="dl" style="width:auto">${lojaOptions(DLOJA,true,true)}</select>${S.clientes.filter(c=>c.parceiro).map(c=>`<button class="btn" onclick="novoClienteParc('${c.id}')">+ Cliente ${h(c.nome)}</button>`).join('')}<input id="dq" placeholder="Buscar: anydesk, mikrotik, 172.16, impressora..." value="${h(DQ)}" style="flex:1;min-width:200px"></div>
+  <div class="toolbar"><select id="dl" style="width:auto">${lojaOptions(DLOJA,true,true)}</select>${S.clientes.filter(c=>c.parceiro).map(c=>`<button class="btn" onclick="novoClienteParc('${c.id}')">+ Cliente ${h(c.nome)}</button>`).join('')}<input id="dq" placeholder="Buscar: anydesk, mikrotik, 172.16, impressora..." value="${h(DQ)}" style="flex:1;min-width:200px">${cfChip()}</div>
   <div id="docs-root">${blocks||'<div class="card empty">Nada encontrado para essa busca.</div>'}</div>`;
   $('#dl').onchange=e=>VIEWS.docs(e.target.value);
   $('#dq').oninput=e=>{DQ=e.target.value;clearTimeout(window._dq);window._dq=setTimeout(()=>{VIEWS.docs();const i=$('#dq');i.focus();i.setSelectionRange(i.value.length,i.value.length)},300)};
   $('#docs-root').onclick=docClick;
 };
 function docCard(l,it){
-  const nota=it.nota||'';const linhas=nota.split('\n').length;
+  const nota=it.ns?'':it.nota||'';const linhas=nota.split('\n').length;
   return `<div class="doc-item"><div class="doc-t"><b>${h(it.titulo)}</b><button class="btn sm" data-act="edit" data-loja="${l.id}" data-id="${it.id}">Editar</button></div>
-  ${(it.campos||[]).map((c,i)=>`<div class="doc-f"><span class="doc-k">${h(c.k)}</span><span class="doc-v">${c.s?'••••••••':h(c.v)}</span><span class="doc-a">${c.s?`<button class="ib" title="Mostrar" data-act="show" data-loja="${l.id}" data-id="${it.id}" data-i="${i}">👁</button>`:''}<button class="ib" title="Copiar" data-act="copy" data-loja="${l.id}" data-id="${it.id}" data-i="${i}">📋</button></span></div>`).join('')}
-  ${nota?(linhas>6?`<details><summary>Ver observações (${linhas} linhas)</summary><pre class="doc-nota">${h(nota)}</pre><button class="btn sm" style="margin-top:6px" data-act="copynote" data-loja="${l.id}" data-id="${it.id}">Copiar texto</button></details>`:`<pre class="doc-nota">${h(nota)}</pre>`):''}</div>`;
+  ${(it.campos||[]).map((c,i)=>`<div class="doc-f"><span class="doc-k">${h(c.k)}</span><span class="doc-v">${cfSec(c)?'••••••••':h(c.v)}</span><span class="doc-a">${cfSec(c)?`<button class="ib" title="Mostrar" data-act="show" data-loja="${l.id}" data-id="${it.id}" data-i="${i}">👁</button>`:''}<button class="ib" title="Copiar" data-act="copy" data-loja="${l.id}" data-id="${it.id}" data-i="${i}">📋</button></span></div>`).join('')}
+  ${nota?(linhas>6?`<details><summary>Ver observações (${linhas} linhas)</summary><pre class="doc-nota">${h(nota)}</pre><button class="btn sm" style="margin-top:6px" data-act="copynote" data-loja="${l.id}" data-id="${it.id}">Copiar texto</button></details>`:`<pre class="doc-nota">${h(nota)}</pre>`):''}${it.ns&&it.nota?`<div class="hint">🔒 Observações protegidas</div><pre class="doc-nota" hidden></pre><button class="btn sm" style="margin-top:6px" data-act="shownote" data-loja="${l.id}" data-id="${it.id}">Mostrar</button> <button class="btn sm" style="margin-top:6px" data-act="copynote" data-loja="${l.id}" data-id="${it.id}">Copiar texto</button>`:''}</div>`;
 }
-function docClick(e){
+async function docClick(e){
   const b=e.target.closest('[data-act]');if(!b)return;
   const l=loja(b.dataset.loja);if(!l)return;
   const it=(l.docs||[]).find(x=>x.id===b.dataset.id);
@@ -2235,13 +2410,17 @@ function docClick(e){
   if(act==='ren'){const n=prompt('Nome do cliente atendido:',l.nome);if(n&&n.trim()){l.nome=n.trim();save();VIEWS.docs()}return}
   if(act==='dell'){if(confirm(`Excluir "${l.nome}" e toda a documentação dele (${(l.docs||[]).length} item(ns))? Não dá para desfazer.`)){S.lojas=S.lojas.filter(x=>x.id!==l.id);if(DLOJA===l.id)DLOJA='';save();VIEWS.docs()}return}
   if(act==='edit')return editDoc(l.id,it.id);
-  if(act==='copynote')return copyText(it.nota);
+  const ler=async v=>{if(!cfE(v))return v;if(!await cofreAbrir())return null;try{return await cfDec(v)}catch(x){alert('Não foi possível abrir esta informação do cofre.');return null}};
+  if(act==='copynote'){const t=await ler(it.nota);if(t!==null)copyText(t);return}
+  if(act==='shownote'){const p=b.parentElement.querySelector('pre[hidden],pre[data-ab]');if(p.dataset.ab){p.textContent='';p.hidden=true;delete p.dataset.ab;b.textContent='Mostrar';return}
+    const t=await ler(it.nota);if(t!==null){p.textContent=t;p.hidden=false;p.dataset.ab='1';b.textContent='Ocultar'}return}
   const c=it&&it.campos[+b.dataset.i];if(!c)return;
-  if(act==='copy')return copyText(c.v);
+  if(act==='copy'){const t=await ler(c.v);if(t!==null)copyText(t);return}
   if(act==='show'){
     const span=b.closest('.doc-f').querySelector('.doc-v');
     const aberto=span.dataset.open==='1';
-    span.textContent=aberto?'••••••••':c.v;span.dataset.open=aberto?'0':'1';
+    const t=aberto?'':await ler(c.v);if(t===null)return;
+    span.textContent=aberto?'••••••••':t;span.dataset.open=aberto?'0':'1';
     b.title=aberto?'Mostrar':'Ocultar';
   }
 }
@@ -2250,21 +2429,33 @@ function copyText(t){
   const fb=()=>{const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;left:0;opacity:0';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,t.length);let r=false;try{r=document.execCommand('copy')}catch(x){}ta.remove();r?ok():alert('Não foi possível copiar automaticamente.')};
   if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(t).then(ok,fb);else fb();
 }
-function editDoc(lojaId,id){
+async function editDoc(lojaId,id){
   const l=loja(lojaId);l.docs=l.docs||[];
-  const it=l.docs.find(x=>x.id===id)||{cat:'Acesso remoto',titulo:'',campos:[{k:'',v:'',s:false}],nota:''};
+  const it=JSON.parse(JSON.stringify(l.docs.find(x=>x.id===id)||{cat:'Acesso remoto',titulo:'',campos:[{k:'',v:'',s:false}],nota:''}));
+  if(cfAlvosItem(it).some(([o,k])=>cfE(o[k]))){
+    if(!await cofreAbrir())return;
+    try{await cfTrocar(cfAlvosItem(it),cfDec)}catch(e){alert('Não foi possível abrir as senhas deste item.');return}
+  }
   let campos=JSON.parse(JSON.stringify(it.campos||[]));
   modal(`${id?'Editar':'Nova'} informação — ${h(lojaNome(lojaId))}`,`
    <div class="grid g2"><div><label>Título</label><input id="d-tit" value="${h(it.titulo)}" placeholder="Ex.: AnyDesk Caixa, MikroTik, Wi-Fi"></div>
    <div><label>Categoria</label><select id="d-cat">${DOC_CATS.map(c=>`<option ${c===it.cat?'selected':''}>${c}</option>`).join('')}</select></div></div>
    <div style="margin-top:14px"><label>Campos</label><div id="d-campos"></div><button class="btn sm" id="d-add">+ Campo</button><div class="hint">Marque "Senha" para ocultar o valor. Campos com nome "senha", "chave" ou "token" são ocultados automaticamente.</div></div>
-   <div style="margin-top:14px"><label>Observações / script</label><textarea id="d-nota" style="min-height:90px;font-family:Consolas,monospace;font-size:13px">${h(it.nota)}</textarea></div>
+   <div style="margin-top:14px"><label>Observações / script</label><textarea id="d-nota" style="min-height:90px;font-family:Consolas,monospace;font-size:13px">${h(it.nota)}</textarea><label class="chk" style="margin-top:6px"><input type="checkbox" id="d-ns" ${it.ns?'checked':''}> Contém senha (ocultar e proteger)</label></div>
    ${id?'<div style="margin-top:14px"><button class="btn sm danger" id="d-del">Excluir item</button></div>':''}`,()=>{
     if(!val('d-tit')){alert('Informe o título.');return false}
-    const cs=campos.filter(c=>(c.k||'').trim()||(c.v||'').trim()).map(c=>({k:(c.k||'').trim(),v:c.v||'',s:!!c.s||SECRET_RE.test(c.k||'')}));
-    const n={titulo:val('d-tit'),cat:val('d-cat'),campos:cs,nota:$('#d-nota').value.replace(/\s+$/,'')};
-    if(id)Object.assign(it,n);else l.docs.push({id:uid(),...n});
-    l.docsAtualizado=nowLocal();save();VIEWS[VIEW]();
+    const cs=campos.filter(c=>(c.k||'').trim()||(c.v||'').trim()).map(c=>({k:(c.k||'').trim(),v:c.v||'',s:cfSec(c)}));
+    const n={titulo:val('d-tit'),cat:val('d-cat'),campos:cs,nota:$('#d-nota').value.replace(/\s+$/,''),ns:$('#d-ns').checked};
+    const bt=$('#msave');bt.disabled=true;
+    (async()=>{
+      if(cfAlvosItem(n).length){if(!await cofreAbrir())return;await cfTrocar(cfAlvosItem(n),cfEnc)}
+      // os dados podem ter sido recarregados enquanto a janela estava aberta: grava sempre nos atuais
+      const la=loja(lojaId),ia=id&&la&&(la.docs||[]).find(x=>x.id===id);
+      if(!la||(id&&!ia)){alert('Este item foi excluído em outro aparelho.');return}
+      if(ia)Object.assign(ia,n);else (la.docs=la.docs||[]).push({id:uid(),...n});
+      la.docsAtualizado=nowLocal();save();closeModal();VIEWS[VIEW]();
+    })().catch(e=>alert('Não foi possível salvar: '+(e.message||e))).finally(()=>{bt.disabled=false});
+    return false;
   });
   const draw=()=>{
     $('#d-campos').innerHTML=campos.map((c,i)=>`<div class="doc-row"><input data-i="${i}" data-k="k" value="${h(c.k)}" placeholder="Nome (ex.: IP, Usuário, Senha)"><input data-i="${i}" data-k="v" value="${h(c.v)}" placeholder="Valor" type="text"${c.s?' class="masc"':''} autocomplete="off"><label class="chk"><input type="checkbox" data-i="${i}" data-k="s" ${c.s?'checked':''}> Senha</label><button class="btn sm" data-rm="${i}" title="Remover campo">×</button></div>`).join('');
@@ -2276,7 +2467,7 @@ function editDoc(lojaId,id){
   };
   draw();
   $('#d-add').onclick=()=>{campos.push({k:'',v:'',s:false});draw();const r=$('#d-campos').querySelectorAll('.doc-row');r[r.length-1].querySelector('input').focus()};
-  if(id)$('#d-del').onclick=()=>{if(confirm('Excluir "'+it.titulo+'"?')){l.docs=l.docs.filter(x=>x.id!==id);l.docsAtualizado=nowLocal();save();closeModal();VIEWS[VIEW]()}};
+  if(id)$('#d-del').onclick=()=>{if(confirm('Excluir "'+it.titulo+'"?')){const la=loja(lojaId);if(la){la.docs=(la.docs||[]).filter(x=>x.id!==id);la.docsAtualizado=nowLocal();save()};closeModal();VIEWS[VIEW]()}};
 }
 
 /* ================== ORÇAMENTOS ================== */
@@ -2535,7 +2726,11 @@ VIEWS.visitas=(arg)=>{
   S.visitas=S.visitas||[];
   if(!arg&&VEDIT&&VSUJO)return visEditor(); // não perde o que ainda não foi salvo
   if(arg==='novo'){VEDIT=novaVis();VSUJO=false;return visEditor()}
-  if(arg){const o=S.visitas.find(x=>x.id===arg);if(o){VEDIT=JSON.parse(JSON.stringify(o));VSUJO=false;return visEditor()}}
+  if(arg){const o=S.visitas.find(x=>x.id===arg);if(o){
+    const v=JSON.parse(JSON.stringify(o)),al=cfAlvosVis(v),abre=()=>{VEDIT=v;VSUJO=false;visEditor()};
+    if(!al.some(([x,k])=>cfE(x[k])))return abre();
+    cofreAbrir().then(async ok=>{if(!ok)return;await cfTrocar(al,cfDec);if(VIEW==='visitas'){abre();window.scrollTo(0,0)}}).catch(()=>alert('Não foi possível abrir as senhas desta documentação.'));
+  }}
   VEDIT=null;
   const list=[...S.visitas].sort((a,b)=>(b.data||'').localeCompare(a.data||'')||(b.num||'').localeCompare(a.num||''));
   $('#main').innerHTML=`<h1 class="page">Documentação de visitas</h1><p class="sub">Documente o que foi feito em clientes avulsos e entregue um PDF no padrão Infravex</p>
@@ -2585,21 +2780,30 @@ function visEditor(){
     $('#v-senhas').onchange=e=>{v.senhas=e.target.checked;prevD()};
     $('#v-loja').onchange=e=>{v.lojaId=e.target.value;draw();prevD()};
   };
-  const salvar=()=>{
+  let gravando=false;
+  const salvar=async()=>{
+    if(gravando)return false;
     if(!v.lojaId&&!(v.avulso.nome||'').trim()){alert('Informe o nome do cliente.');return false}
     if(!v.data){alert('Informe a data da visita.');return false}
-    const novo=!v.id;if(novo){v.id=uid();v.num=proxNumVis(v.data)}
-    v.atualizado=nowLocal();S.visitas=S.visitas||[];
-    const i=S.visitas.findIndex(x=>x.id===v.id),copia=JSON.parse(JSON.stringify(v));
-    if(i<0)S.visitas.push(copia);else S.visitas[i]=copia;
-    clearTimeout(window._vp);VSUJO=false;save();
-    if(novo)visEditor();else prev();
-    return true;
+    gravando=true;
+    try{
+      const antes=JSON.stringify(v),copia=JSON.parse(antes),al=cfAlvosVis(copia);
+      if(al.length){if(!await cofreAbrir())return false;await cfTrocar(al,cfEnc)}
+      const mudou=JSON.stringify(v)!==antes,novo=!v.id;if(novo){v.id=uid();v.num=proxNumVis(v.data)}
+      v.atualizado=nowLocal();copia.id=v.id;copia.num=v.num;copia.atualizado=v.atualizado;
+      S.visitas=S.visitas||[];
+      const i=S.visitas.findIndex(x=>x.id===v.id);
+      if(i<0)S.visitas.push(copia);else S.visitas[i]=copia;
+      clearTimeout(window._vp);VSUJO=mudou;save();
+      if(VIEW==='visitas'){if(novo)visEditor();else prev()}
+      return true;
+    }catch(e){alert('Não foi possível salvar: '+(e.message||e));return false}
+    finally{gravando=false}
   };
   $('#v-volta').onclick=()=>{if(VSUJO&&!confirm('Sair sem salvar as alterações?'))return;VSUJO=false;VEDIT=null;go('visitas')};
   $('#v-farejo').onclick=()=>visPreencher(v.lojaId);
-  $('#v-save').onclick=()=>{if(salvar())toast('Documentação '+v.num+' salva')};
-  $('#v-print').onclick=()=>{if(salvar())setTimeout(()=>{const t=document.title;document.title=`Documentacao tecnica - ${clienteOrc(v).nome} - ${v.data}`;window.print();document.title=t},300)};
+  $('#v-save').onclick=async()=>{if(await salvar())toast('Documentação '+v.num+' salva')};
+  $('#v-print').onclick=async()=>{if(await salvar())setTimeout(()=>{const t=document.title;document.title=`Documentacao tecnica - ${clienteOrc(v).nome} - ${v.data}`;window.print();document.title=t},300)};
   if(v.id)$('#v-del').onclick=()=>{if(confirm('Excluir a documentação '+v.num+'? Não dá para desfazer.')){S.visitas=S.visitas.filter(x=>x.id!==v.id);VSUJO=false;VEDIT=null;save();go('visitas')}};
   draw();prev();
 }
@@ -2616,11 +2820,12 @@ VIEWS.config=()=>{
      <div><label>Outro logo (opcional, substitui o logo Infravex)</label><input type="file" id="s-logo" accept=".png,.jpg,.jpeg,.webp,.svg">${c.logo?`<img src="${c.logo}" style="max-height:50px;margin-top:8px;display:block"><a class="link" id="s-rmlogo" style="font-size:12px">remover logo</a>`:''}</div>
    </div></div>
    <div class="card"><b>SLA de solução (horas)</b><div class="grid g2" style="margin-top:12px">${PRIORIDADES.map(p=>`<div><label>${p}</label><input type="number" id="sla-${p}" value="${c.sla[p]}"></div>`).join('')}</div>
-     <div style="margin-top:22px"><b>Dados e backup</b><p class="hint">${REMOTE?'Os dados ficam no seu Google Drive, na pasta "Infravex ITSM", com uma cópia de backup automática por dia e uma planilha com os chamados.':'Os dados ficam salvos só neste navegador. Faça backup com frequência, ou instale a versão Google Drive para usar no celular.'}</p>
+     <div style="margin-top:22px"><b>Dados e backup</b><p class="hint">${REMOTE?'Os dados ficam no seu Google Drive, na pasta "Infravex ITSM", com backups automáticos (por hora e por dia) e uma planilha com os chamados.':'Os dados ficam salvos só neste navegador. Faça backup com frequência, ou instale a versão Google Drive para usar no celular.'}</p>
      <div id="drive-links" class="hint"></div>
      <button class="btn" id="exp">Baixar backup (.json)</button> <label class="btn" style="display:inline-block;color:inherit;font-weight:400;margin:0">Restaurar backup<input type="file" id="imp" accept=".json" style="display:none"></label></div>
    </div>
   </div>
+  <div class="card" style="margin-top:14px"><b>Cofre de senhas dos clientes</b><div id="cf-box" style="margin-top:4px">${cfCartao()}</div></div>
   <div class="card" style="margin-top:14px"><b>Dados da empresa (orçamentos)</b><div class="hint">Aparecem no rodapé e no campo de pagamento das propostas.</div>
    <div class="grid g3" style="margin-top:12px">${(()=>{const e=empresa();return [['razao','Razão social'],['cnpj','CNPJ'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['pix','Chave Pix']].map(([k,l])=>`<div><label>${l}</label><input id="emp-${k}" value="${h(k==='cnpj'||k==='pix'?fmtDoc(e[k]):k==='telefone'?fmtFone(e[k]):e[k])}"></div>`).join('')})()}</div></div>
   <div class="card" style="margin-top:14px"><b>E-mail dos relatórios</b><div class="hint">Envio do Resumo mensal em PDF direto para o cliente (Relatórios ou Fechamento → ✉).</div>
