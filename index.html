@@ -486,7 +486,7 @@ const API_URL='https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT_
 const APP_URL='https://app.infravex.com.br/';
 const API=!GAS&&(/\.github\.io$/.test(location.hostname)||location.hostname==='app.infravex.com.br');
 const REMOTE=GAS||API;
-const SESS='infravex-itsm-sessao';
+const SESS='infravex-itsm-sessao',CONF='infravex-itsm-confiavel'; // CONF: aparelho dispensado do código por 60 dias (a senha continua obrigatória)
 try{localStorage.removeItem('infravex-itsm-chave')}catch(e){}
 /* computador compartilhado: sessão só nesta aba (sessionStorage) e nenhum dado guardado no aparelho */
 const pubMode=()=>{try{return !!sessionStorage.getItem(SESS)}catch(e){return false}};
@@ -506,6 +506,44 @@ async function gs(fn,...args){
   if(r.erro==='sessao'){limparSessao();telaLogin('Sua sessão terminou. Entre de novo.');throw new Error('sessao')}
   if(r.erro)throw new Error(r.erro);
   return r.r;
+}
+const confia=()=>{try{return localStorage.getItem(CONF)||''}catch(e){return ''}};
+function entrou(d,r,pub){
+  limparSessao();
+  try{(pub?sessionStorage:localStorage).setItem(SESS,r.token);if(r.confia)localStorage.setItem(CONF,r.confia)}catch(e){}
+  d.remove();boot();
+}
+/* segunda etapa do login: código do aplicativo autenticador ou de reserva */
+function telaCodigo(d,desafio,pub){
+  const f1=d.querySelector('#tl-form'),f=document.createElement('form');f1.hidden=true;f1.style.display='none';
+  f.id='tl-form2';f.autocomplete='off';f.style.cssText='max-width:360px;width:100%;text-align:center';
+  f.innerHTML=`<h2 style="margin:0 0 6px">Código de confirmação</h2><p id="tc-exp" style="opacity:.8;font-size:14px;margin:0 0 8px">Abra o aplicativo autenticador no celular e digite os 6 números do Infravex.</p>
+    <p id="tc-msg" role="alert" style="color:#fca5a5;font-size:14px;min-height:18px;margin:6px 0"></p>
+    <input id="tc-c" name="codigo" autocomplete="one-time-code" inputmode="numeric" maxlength="7" aria-label="Código de confirmação" placeholder="000000" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:0;font-size:24px;letter-spacing:6px;text-align:center">
+    ${pub?'':'<label style="display:flex;gap:8px;align-items:center;justify-content:flex-start;font-size:13px;color:#dbe4f5;margin-top:12px;text-align:left"><input type="checkbox" id="tc-conf" style="width:auto"> Confiar neste aparelho: não pedir o código aqui por 60 dias</label>'}
+    <button id="tc-ok" type="submit" style="margin-top:14px;width:100%;padding:12px;border:0;border-radius:10px;background:#027CFF;color:#fff;font-size:16px;font-weight:600">Confirmar</button>
+    <p style="font-size:13px;margin-top:14px"><a href="#" id="tc-res" style="color:#93c5fd">Usar um código de reserva</a> &nbsp;•&nbsp; <a href="#" id="tc-volta" style="color:#93c5fd">Voltar</a></p>
+    <p style="opacity:.6;font-size:12px;margin-top:10px">Perdeu o celular e os códigos de reserva? Desligue o código no link oficial do computador (Configurações → Usuários do app).</p>`;
+  d.appendChild(f);
+  const q=i=>f.querySelector(i),msg=t=>{q('#tc-msg').textContent=t||''},volta=t=>{f.remove();f1.hidden=false;f1.style.display='';d.querySelector('#tl-msg').textContent=t||'';d.querySelector('#tl-s').focus()};
+  let reserva=false,ocup=false;q('#tc-c').focus();
+  q('#tc-volta').onclick=e=>{e.preventDefault();volta()};
+  q('#tc-res').onclick=e=>{e.preventDefault();reserva=!reserva;const c=q('#tc-c');c.value='';msg('');
+    c.inputMode=reserva?'text':'numeric';c.maxLength=reserva?13:7;c.placeholder=reserva?'XXXXX-XXXXX':'000000';c.style.letterSpacing=reserva?'2px':'6px';
+    q('#tc-exp').textContent=reserva?'Digite um dos códigos de reserva que você guardou. Cada um funciona uma vez só.':'Abra o aplicativo autenticador no celular e digite os 6 números do Infravex.';
+    e.target.textContent=reserva?'Usar o código do celular':'Usar um código de reserva';c.focus()};
+  q('#tc-c').oninput=()=>{if(!reserva&&/^\d{6}$/.test(q('#tc-c').value.replace(/\s/g,'')))f.requestSubmit()};
+  f.onsubmit=async ev=>{ev.preventDefault();if(ocup)return;const c=q('#tc-c').value.trim(),b=q('#tc-ok');if(!c){msg('Digite o código.');return}
+    ocup=true;b.disabled=true;b.textContent='Conferindo...';msg('');
+    try{
+      const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'loginCodigo',d:desafio,c,confiar:!pub&&q('#tc-conf').checked})}).then(x=>x.json());
+      if(r.ok)return entrou(d,r.r,pub);
+      if(r.erro==='desafio')return volta('O tempo para digitar o código acabou. Entre de novo.');
+      msg(r.erro==='bloqueado'?'Muitos códigos errados. Aguarde 15 minutos e tente de novo.':r.erro==='codigo'?(reserva?'Código de reserva incorreto ou já usado.':'Código incorreto ou já usado. Espere aparecer o próximo no celular.'):'Não foi possível confirmar agora. Tente de novo em instantes.');
+      q('#tc-c').select();
+    }catch(e){msg('Não foi possível conectar. Verifique a internet.')}
+    finally{ocup=false;b.disabled=false;b.textContent='Confirmar'}
+  };
 }
 function telaLogin(msg){
   if(document.getElementById('tela-login'))return;
@@ -531,15 +569,14 @@ function telaLogin(msg){
     b.disabled=true;b.textContent='Entrando...';aviso('');
     try{
       const ap=(/Android/.test(navigator.userAgent)?'Android':/iPhone|iPad/.test(navigator.userAgent)?'iPhone/iPad':/Windows/.test(navigator.userAgent)?'Windows':/Mac/.test(navigator.userAgent)?'Mac':'Navegador')+(/Edg\//.test(navigator.userAgent)?' • Edge':/Chrome\//.test(navigator.userAgent)?' • Chrome':/Firefox\//.test(navigator.userAgent)?' • Firefox':/Safari\//.test(navigator.userAgent)?' • Safari':'');
-      const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'login',u,s,ap,pub})}).then(x=>x.json());
+      const r=await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({fn:'login',u,s,ap,pub,cf:pub?'':confia()})}).then(x=>x.json());
       if(r.erro==='bloqueado'){aviso('Muitas tentativas com erro. Aguarde 15 minutos e tente de novo.');return}
       if(r.erro==='login'){aviso('Usuário ou senha incorretos.');return}
       if(!r.ok){aviso('Não foi possível entrar agora. Tente de novo em instantes.');return}
       // usuário de cliente: este app não é para ele; segue logado na área do cliente
       if(r.r.papel==='cliente'){try{(pub?sessionStorage:localStorage).setItem('infravex-cliente-sessao',r.r.token)}catch(e){}location.href='cliente/';return}
-      limparSessao();
-      try{(pub?sessionStorage:localStorage).setItem(SESS,r.r.token)}catch(e){}
-      d.remove();boot();
+      if(r.r.codigo){telaCodigo(d,r.r.desafio,pub);return}
+      entrou(d,r.r,pub);
     }catch(e){aviso('Não foi possível conectar. Verifique a internet.')}
     finally{b.disabled=false;b.textContent='Entrar';d.querySelector('#tl-s').value=''}
   };
@@ -2202,6 +2239,31 @@ function fjTornarCliente(av){
   $('#tc-cli').onchange=sync;sync();
 }
 
+/* ================== QR CODE ==================
+   Gerado aqui mesmo (versão 6-L, 41x41, até 134 letras): o segredo do código de confirmação não passa por nenhum site. */
+function qrSvg(txt){
+  const N=41,DB=68,EB=18,dados=[...new TextEncoder().encode(txt)];if(dados.length>134)throw new Error('texto grande demais para o QR');
+  const bits=[];const poe=(v,n)=>{for(let i=n-1;i>=0;i--)bits.push(v>>i&1)};
+  poe(4,4);poe(dados.length,8);dados.forEach(b=>poe(b,8));poe(0,Math.min(4,136*8-bits.length));while(bits.length%8)bits.push(0);
+  const cw=[];for(let i=0;i<bits.length;i+=8)cw.push(parseInt(bits.slice(i,i+8).join(''),2));for(let p=0xEC;cw.length<136;p^=0xEC^0x11)cw.push(p);
+  const mul=(a,b)=>{let r=0;for(let i=7;i>=0;i--){r=(r<<1)^((r>>7)*0x11D);r^=(b>>i&1)*a}return r};
+  const ger=Array(EB).fill(0);ger[EB-1]=1;for(let i=0,raiz=1;i<EB;i++){for(let j=0;j<EB;j++){ger[j]=mul(ger[j],raiz);if(j+1<EB)ger[j]^=ger[j+1]}raiz=mul(raiz,2)}
+  const ecc=bl=>{const r=Array(EB).fill(0);bl.forEach(b=>{const f=b^r.shift();r.push(0);ger.forEach((g,i)=>{r[i]^=mul(g,f)})});return r};
+  const b1=cw.slice(0,DB),b2=cw.slice(DB),e1=ecc(b1),e2=ecc(b2),fim=[];
+  for(let i=0;i<DB;i++)fim.push(b1[i],b2[i]);for(let i=0;i<EB;i++)fim.push(e1[i],e2[i]);
+  const m=Array.from({length:N},()=>Array(N).fill(0)),fx=Array.from({length:N},()=>Array(N).fill(false));
+  const s=(x,y,v)=>{if(x>=0&&y>=0&&x<N&&y<N){m[y][x]=v?1:0;fx[y][x]=true}};
+  for(let i=0;i<N;i++){s(6,i,i%2===0);s(i,6,i%2===0)}
+  [[3,3],[N-4,3],[3,N-4]].forEach(([cx,cy])=>{for(let y=-4;y<=4;y++)for(let x=-4;x<=4;x++){const k=Math.max(Math.abs(x),Math.abs(y));s(cx+x,cy+y,k!==2&&k!==4)}});
+  for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)s(34+x,34+y,Math.max(Math.abs(x),Math.abs(y))!==1);
+  const fmt=0b111011111000100,fb=i=>fmt>>i&1;
+  for(let i=0;i<=5;i++)s(8,i,fb(i));s(8,7,fb(6));s(8,8,fb(7));s(7,8,fb(8));for(let i=9;i<15;i++)s(14-i,8,fb(i));
+  for(let i=0;i<8;i++)s(N-1-i,8,fb(i));for(let i=8;i<15;i++)s(8,N-15+i,fb(i));s(8,N-8,1);
+  let k=0;for(let d=N-1;d>=1;d-=2){if(d===6)d=5;for(let v=0;v<N;v++)for(let j=0;j<2;j++){const x=d-j,sobe=((d+1)&2)===0,y=sobe?N-1-v:v;if(!fx[y][x]){let b=k<fim.length*8?fim[k>>3]>>(7-(k&7))&1:0;k++;if((x+y)%2===0)b^=1;m[y][x]=b}}}
+  let p='';m.forEach((l,y)=>l.forEach((v,x)=>{if(v)p+=`M${x+4} ${y+4}h1v1h-1z`}));
+  return `<svg viewBox="0 0 ${N+8} ${N+8}" width="220" height="220" role="img" aria-label="Código QR" shape-rendering="crispEdges" style="background:#fff;border-radius:8px"><path fill="#fff" d="M0 0h${N+8}v${N+8}H0z"/><path fill="#000" d="${p}"/></svg>`;
+}
+
 /* ================== COFRE DE SENHAS ==================
    As senhas dos clientes (Documentação e Doc. de visitas) são cifradas neste aparelho antes de ir para o Drive.
    Uma chave aleatória (AES-256-GCM) cifra as senhas; ela fica guardada em S.cofre embrulhada duas vezes:
@@ -2917,6 +2979,7 @@ VIEWS.config=()=>{
     const desenha=i=>{const b=$('#ss-box');if(!b)return;
       b.innerHTML=`<div>Conectado como <b>${h(i.nome)}</b> (${h(i.u)})${i.pub?' • computador compartilhado':''}. Sessão válida até ${h(dt(i.expira))}.</div>
        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="ss-sair">Sair deste aparelho</button><button class="btn" id="ss-todos">Sair de todos os aparelhos</button></div>
+       <div class="hint" style="margin-top:12px"><b>Código de confirmação no login:</b> ${i.tot?`ativo • ${i.tot.reservas} código(s) de reserva sobrando${i.tot.reservas<3?' <b>(gere novos no link oficial)</b>':''} • ${i.tot.confiaveis} aparelho(s) confiável(is). "Sair de todos os aparelhos" também esquece os confiáveis.`:'desligado. Ligue no link oficial, no computador: Configurações → Usuários do app.'}</div>
        <div class="hint" style="margin-top:12px"><b>Aparelhos conectados</b></div>
        <table class="resp" style="font-size:13px;margin-top:4px"><tr><th>Aparelho</th><th>Entrou</th><th>Último uso</th><th></th></tr>${i.sessoes.map(s=>`<tr><td>${h(s.ap||'—')}${s.pub?' (compartilhado)':''}${s.atual?' <b>• este</b>':''}</td><td>${h(dt(s.criada))}</td><td>${h(dt(s.ult))}</td><td>${s.atual?'':`<button class="btn" data-ss="${h(s.id)}">Desconectar</button>`}</td></tr>`).join('')}</table>
        <div class="hint" style="margin-top:12px"><b>Últimos acessos</b> (inclui senhas erradas)</div>
@@ -2956,7 +3019,7 @@ VIEWS.config=()=>{
       b.querySelectorAll('[data-uc-del]').forEach(k=>k.onclick=()=>{const u=k.dataset.ucDel;if(!confirm('Excluir o acesso de '+u+'? Os chamados e dados da loja não são afetados.'))return;gs('acessoExcluirUsuario',u).then(desenhaUs).catch(erroc)});
     };
     const desenhaUs=dd=>{desenhaUc(dd);const d={...dd,usuarios:dd.usuarios.filter(x=>x.papel!=='cliente')};const b=$('#us-box');if(!b)return;
-      b.innerHTML=`${d.usuarios.length?`<table class="resp" style="font-size:13px"><tr><th>Usuário</th><th>Nome</th><th>Situação</th><th>Senha trocada em</th><th></th></tr>${d.usuarios.map(x=>`<tr><td><b>${h(x.u)}</b></td><td>${h(x.nome||'')}</td><td>${x.ativo?'<span style="color:#1e8449">ativo</span>':'<span style="color:#c0392b">bloqueado</span>'}</td><td>${h(dt(x.trocaEm))}</td><td style="white-space:nowrap"><button class="btn" data-us-senha="${h(x.u)}">Trocar senha</button> <button class="btn" data-us-ativo="${h(x.u)}" data-on="${x.ativo?'1':''}">${x.ativo?'Bloquear':'Desbloquear'}</button> <button class="btn" data-us-del="${h(x.u)}">Excluir</button></td></tr>`).join('')}</table>`:'<div class="hint">Nenhum usuário ainda. Crie o seu abaixo.</div>'}
+      b.innerHTML=`${d.usuarios.length?`<table class="resp" style="font-size:13px"><tr><th>Usuário</th><th>Nome</th><th>Situação</th><th>Senha trocada em</th><th>Código no login</th><th></th></tr>${d.usuarios.map(x=>`<tr><td><b>${h(x.u)}</b></td><td>${h(x.nome||'')}</td><td>${x.ativo?'<span style="color:#1e8449">ativo</span>':'<span style="color:#c0392b">bloqueado</span>'}</td><td>${h(dt(x.trocaEm))}</td><td>${x.tot?`<span style="color:#1e8449">ativo</span><br><a class="link" data-us-cr="${h(x.u)}">novos códigos de reserva</a><br><a class="link" data-us-cd="${h(x.u)}">desligar</a>`:`<button class="btn primary" data-us-cod="${h(x.u)}">Ligar código</button>`}</td><td style="white-space:nowrap"><button class="btn" data-us-senha="${h(x.u)}">Trocar senha</button> <button class="btn" data-us-ativo="${h(x.u)}" data-on="${x.ativo?'1':''}">${x.ativo?'Bloquear':'Desbloquear'}</button> <button class="btn" data-us-del="${h(x.u)}">Excluir</button></td></tr>`).join('')}</table>`:'<div class="hint">Nenhum usuário ainda. Crie o seu abaixo.</div>'}
        <div class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
         <label>Usuário<input id="us-u" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="ex.: renato"></label>
         <label>Nome<input id="us-n" autocomplete="off" maxlength="60" placeholder="ex.: Renato"></label>
@@ -2972,6 +3035,20 @@ VIEWS.config=()=>{
         modal('Trocar senha de '+h(u),`<label>Senha nova<input id="ts-s" type="password" autocomplete="new-password" maxlength="72"></label><label>Repita a senha<input id="ts-s2" type="password" autocomplete="new-password" maxlength="72"></label><div class="hint">${regra} Trocar a senha desconecta os aparelhos desse usuário.</div><div class="hint" id="ts-st"></div>`,
           ()=>{const s=$('#ts-s').value;if(s!==$('#ts-s2').value){$('#ts-st').textContent='As senhas não conferem.';return false}
             $('#ts-st').textContent='Salvando...';gs('acessoSalvarUsuario',{u:u,senha:s}).then(d=>{closeModal();desenhaUs(d);st('Senha trocada ✓','#1e8449')}).catch(e=>{const z=$('#ts-st');if(z)z.textContent='Erro: '+(e.message||e)});return false},'Trocar senha')});
+      const reservas=(tit,cods)=>{const j=cfJanela(tit,`<p class="hint">Se você perder o celular, entre com um destes códigos. Cada um funciona uma vez só. Eles <b>não aparecem de novo</b>: anote no papel ou guarde no seu gerenciador de senhas.</p><div class="cf-cod" id="cr-l" style="grid-template-columns:repeat(2,1fr);margin-top:10px">${cods.map(x=>`<span>${h(x)}</span>`).join('')}</div><button type="button" class="btn sm" id="cr-cp">Copiar códigos</button>`,'Já guardei',async(q,fecha)=>{fecha()});j.querySelector('[data-x]').remove();j.querySelector('#cr-cp').onclick=()=>copyText(cods.join('\n'));_cfFecha=null};
+      b.querySelectorAll('[data-us-cod]').forEach(x=>x.onclick=()=>{const u=x.dataset.usCod;x.disabled=true;
+        gs('acessoCodigoIniciar',u).then(r=>{x.disabled=false;
+          cfJanela('Ligar o código de confirmação',`<ol class="hint" style="padding-left:18px;margin:0 0 10px"><li>No celular, abra o Google Authenticator (ou outro aplicativo autenticador).</li><li>Toque em <b>+</b> e em <b>Ler código QR</b>.</li><li>Aponte para a imagem e digite abaixo os 6 números que aparecerem.</li></ol>
+           <div style="text-align:center">${qrSvg(`otpauth://totp/Infravex:${u}?secret=${r.segredo}&issuer=Infravex`)}</div>
+           <details class="hint" style="margin-top:8px"><summary>Não consegue ler a imagem?</summary>Escolha "Inserir chave" no aplicativo, tipo "Com base no tempo", e digite:<br><code style="font-size:14px;word-break:break-word">${h(r.segredo.replace(/(.{4})(?=.)/g,'$1 '))}</code></details>
+           <div style="margin-top:12px"><label for="uc-cod">Código de 6 números</label><input id="uc-cod" type="text" inputmode="numeric" autocomplete="off" maxlength="7" style="max-width:180px;font-size:20px;letter-spacing:4px"></div>
+           <p class="hint">Ao ligar, os aparelhos conectados saem e entram de novo com o código. Este link oficial não muda: ele continua protegido pela sua conta Google.</p>`,'Ligar',async(q,fecha)=>{
+            const c=q('#uc-cod').value.replace(/\D/g,'');if(c.length!==6)return 'Digite os 6 números que aparecem no celular.';
+            let k;try{k=await gs('acessoCodigoConfirmar',u,c)}catch(e){q('#uc-cod').select();return String(e.message||e).replace(/^Error:\s*/,'')}
+            fecha();desenhaUs(k.dados);st('Código de confirmação ligado ✓','#1e8449');reservas('Guarde os códigos de reserva',k.codigos);
+          })}).catch(e=>{x.disabled=false;erro(e)})});
+      b.querySelectorAll('[data-us-cr]').forEach(x=>x.onclick=()=>{const u=x.dataset.usCr;if(!confirm('Gerar novos códigos de reserva para '+u+'? Os antigos deixam de funcionar.'))return;gs('acessoCodigoReservas',u).then(r=>{desenhaUs(r.dados);reservas('Guarde os novos códigos de reserva',r.codigos)}).catch(erro)});
+      b.querySelectorAll('[data-us-cd]').forEach(x=>x.onclick=()=>{const u=x.dataset.usCd;if(!confirm('Desligar o código de confirmação de '+u+'? O login volta a pedir só a senha: quem descobrir a senha entra no app.'))return;gs('acessoCodigoDesligar',u).then(d=>{desenhaUs(d);st('Código de confirmação desligado')}).catch(erro)});
       b.querySelectorAll('[data-us-ativo]').forEach(x=>x.onclick=()=>{const u=x.dataset.usAtivo,ativo=!x.dataset.on;if(!ativo&&!confirm('Bloquear '+u+'? Os aparelhos dele são desconectados.'))return;gs('acessoSalvarUsuario',{u:u,ativo:ativo}).then(d=>{desenhaUs(d);st(ativo?'Usuário desbloqueado':'Usuário bloqueado e desconectado','#1e8449')}).catch(erro)});
       b.querySelectorAll('[data-us-del]').forEach(x=>x.onclick=()=>{const u=x.dataset.usDel;if(!confirm('Excluir o usuário '+u+'? Os aparelhos dele são desconectados.'))return;gs('acessoExcluirUsuario',u).then(d=>{desenhaUs(d);st('Usuário excluído','#1e8449')}).catch(erro)});
     };
