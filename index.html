@@ -278,6 +278,7 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
 .mon-t{font-size:12px;color:var(--m1);font-weight:600;margin:10px 0 6px;display:flex;justify-content:space-between}
 .mon-gr{position:relative;min-height:60px}.mon-gr svg{display:block;touch-action:pan-y}.mon-gr text{font-size:10.5px;fill:#8494b5}
 .mon-dica{position:absolute;top:4px;background:#060b18;border:1px solid #3a4867;border-radius:8px;padding:7px 10px;font-size:12px;pointer-events:none;display:flex;flex-direction:column;white-space:nowrap;z-index:2;color:#cfd8ec}.mon-dica b{font-size:14px;color:#fff}.mon-dica i{font-style:normal;color:#8494b5}
+.mon-lk{border-top:1px solid #1e2a45;padding-top:10px;margin-top:10px}.mon-lh{display:flex;align-items:center;gap:8px}.mon-lh>b{flex:1;min-width:0;font-size:13.5px}.mon-lh em{font-style:normal;font-size:11px;font-weight:700;color:#cfe3ff;background:#24427a;border-radius:99px;padding:2px 9px}.mon-ln{display:flex;gap:4px 16px;flex-wrap:wrap;font-size:12px;color:var(--m2);margin:5px 0 6px}.mon-ln b{color:#e6ebf7;font-size:13.5px}
 .mon-eq{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:6px}
 .mon-e{background:#0b1222;border:1px solid #1e2a45;border-radius:8px;padding:7px 9px;min-width:0}.mon-e div{display:flex;align-items:center;gap:6px}.mon-e div i{width:8px;height:8px;border-radius:50%;background:#5b6a8c;flex:none}.mon-e div b{font-size:12.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}.mon-e em{font-style:normal;color:#fbb315;font-size:11px}.mon-e span{display:block;font-size:11.5px;color:var(--m2);margin-top:2px}
 .mon-e.e-ok div i{background:#0aac23}.mon-e.e-warn div i{background:#fbb315}.mon-e.e-bad{background:#2c131b;border-color:#dc3c3d}.mon-e.e-bad div i{background:#ff5b5c}.mon-e.e-bad span{color:#ffb3b3;font-weight:600}
@@ -1081,7 +1082,7 @@ function relatorio(lojaId,c){
 
 
   ${(()=>{const v=vigiaMes(lojaId,c);if(!v)return '';const vv=fjVig(lojaId)||{};return `<h3><span class="ic"></span>Disponibilidade da internet</h3>
-  <div class="box"><p><b style="font-size:15px">${fmtPct(v.pct)}</b> do tempo com internet • <b>${v.q}</b> ${v.q===1?'queda':'quedas'} • <b>${fjDur(v.d)}</b> fora do ar <span class="muted">(medido a cada minuto pelo computador da loja${vv.modo==='24h'?'':', enquanto ligado'}: ${fjDur(v.m)} monitorados)</span></p></div>`})()}
+  <div class="box"><p><b style="font-size:15px">${fmtPct(v.pct)}</b> do tempo com internet • <b>${v.q}</b> ${v.q===1?'queda':'quedas'} • <b>${fjDur(v.d)}</b> fora do ar <span class="muted">(medido a cada minuto pelo computador da loja${vv.modo==='24h'?'':', enquanto ligado'}: ${fjDur(v.m)} monitorados)</span></p>${fjLinks(lojaId).map(l=>{const m=linkMes(lojaId,l.id,c);return m?`<p>Link <b>${h(l.nome)}</b>: <b>${fmtPct(m.pct)}</b> disponível • ${m.q} ${m.q===1?'queda':'quedas'} • ${fjDur(m.d)} fora do ar</p>`:''}).join('')}</div>`})()}
 
   <h3><span class="ic"></span>Preventiva do mês</h3>
   <div class="box"><p><b>Atividades realizadas:</b> ${h(f?.prevTexto||'Nenhuma atividade preventiva registrada.')}</p><p><b>STATUS:</b> ${dotSt(prev)}</p></div>
@@ -1442,6 +1443,66 @@ function agInstalar(){
   $('#ag-loja').onchange=e=>{lid=e.target.value;render()};
   if(FJ)render();else{$('#ag-corpo').innerHTML='<div class="muted">Carregando…</div>';fjCarregar().then(render).catch(e=>alert('Erro: '+(e.message||e)))}
 }
+/* ---------- mais de um link de internet na loja ----------
+   Cada link tem um destino de teste próprio; o roteador precisa ter uma rota fixa que prende cada destino ao seu link. */
+const LINKS_ALVOS=['208.67.222.220','208.67.220.222','149.112.112.10'];
+const fjLinks=lojaId=>((fjVig(lojaId)||{}).links||[]);
+/* disponibilidade do link no mês */
+function linkMes(lojaId,linkId,comp){
+  const o=((fjVig(lojaId)||{}).lk||{})[linkId];if(!o||!o.dias)return null;
+  let m=0,d=0,q=0;Object.keys(o.dias).filter(k=>k.slice(0,7)===comp).forEach(k=>{const x=o.dias[k];m+=+x.m||0;d+=+x.d||0;q+=+x.q||0});
+  return m?{m,d,q,pct:Math.max(0,100*(1-d/m))}:null;
+}
+const linkQuedas=lojaId=>fjLinks(lojaId).flatMap(l=>((((fjVig(lojaId)||{}).lk||{})[l.id]||{}).quedas||[]).map(q=>({...q,link:l.nome}))).sort((a,b)=>String(b.ini).localeCompare(String(a.ini)));
+/* nomes sugeridos: itens da Documentação na categoria de links */
+const linksSugeridos=lojaId=>((loja(lojaId)||{}).docs||[]).filter(d=>/links? de internet/i.test(d.cat||'')).map(d=>String(d.titulo||'').trim()).filter(Boolean).slice(0,3);
+function fjLinksHtml(lojaId){
+  const ls=fjLinks(lojaId),sug=ls.length?[]:linksSugeridos(lojaId),v=fjVig(lojaId)||{};
+  const nome=i=>(ls.find(l=>l.id==='L'+(i+1))||{}).nome||'';
+  const lin=ls.map(l=>{const o=(v.lk||{})[l.id]||{},m=linkMes(lojaId,l.id,COMP);
+    const tag=!o.estado?'<span class="tag t-n">aguardando leitura</span>':o.estado==='ok'?'<span class="tag t-ok">no ar</span>':o.estado==='off'?`<span class="tag t-bad">fora desde ${fmtDH(o.desde)}</span>`:'<span class="tag t-warn">falta a rota no roteador</span>';
+    return `<tr><td><b>${h(l.nome)}</b></td><td>${tag}</td><td>${m?fmtPct(m.pct):'—'}</td><td>${m?m.q:'—'}</td><td>${m?fjDur(m.d):'—'}</td></tr>`}).join('');
+  return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line)"><b style="font-size:14px">Links de internet</b>
+   <div class="hint">Se a loja tem mais de um link, dê um nome a cada um para medir queda e disponibilidade em separado. Com um link só, deixe em branco.</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${[0,1,2].map(i=>`<input data-vgl="${i}" maxlength="40" style="width:190px" placeholder="${i===2?'Link 3 (se houver)':h(sug[i]||'Link '+(i+1))}" value="${h(nome(i))}">`).join('')}</div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button class="btn sm primary" id="vg-lk-s">Salvar links</button>${sug.length>1?'<button class="btn sm" id="vg-lk-g">Usar os nomes da Documentação</button>':''}${ls.length?'<button class="btn sm" id="vg-lk-r">Comandos para o roteador</button>':''}</div>
+   ${lin?`<table class="resp" style="margin-top:10px"><tr><th>Link</th><th>Agora</th><th>Disponível em ${compLabel(COMP)}</th><th>Quedas</th><th>Fora do ar</th></tr>${lin}</table>`:''}
+   ${linkQuedas(lojaId).slice(0,8).map(q=>`<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin-top:4px"><b>${h(q.link)}</b><span>${fmtDH(q.ini)} → ${fmtDH(q.fim)}</span><span class="muted">${fjDur(q.min)}</span></div>`).join('')}</div>`;
+}
+function fjBindLinks(){
+  const s=$('#vg-lk-s');if(!s)return;const L=FJLOJA,cs=[...document.querySelectorAll('[data-vgl]')];
+  if($('#vg-lk-g'))$('#vg-lk-g').onclick=()=>linksSugeridos(L).forEach((n,i)=>{cs[i].value=n});
+  if($('#vg-lk-r'))$('#vg-lk-r').onclick=()=>linkGuia(L);
+  s.onclick=()=>{
+    const links=cs.map(c=>({nome:c.value.trim()})),n=links.filter(x=>x.nome).length;
+    if(n===1)return alert('Informe pelo menos dois links (ou deixe tudo em branco se a loja tem um só).');
+    if(!n&&fjLinks(L).length&&!confirm('Parar de medir os links em separado? O histórico por link desta loja será apagado.'))return;
+    const fim=r=>{FJ.vigia=FJ.vigia||{};FJ.vigia[L]=Object.assign(FJ.vigia[L]||{dias:{},quedas:[]},r);if(!r.links.length)delete FJ.vigia[L].lk;fjGuardaLocal();fjRender();toast(n?'Links salvos':'Medição por link desligada');if(n)linkGuia(L)};
+    if(!REMOTE)return fim({links:n?links.map((x,i)=>({id:'L'+(i+1),nome:x.nome,alvo:LINKS_ALVOS[i]})).filter(x=>x.nome):[]});
+    s.disabled=true;gs('salvarVigiaCfg',L,{links}).then(fim).catch(e=>{s.disabled=false;alert('Erro: '+(e.message||e))});
+  };
+}
+/* monta os comandos do roteador (nada é enviado: o usuário copia e roda no equipamento) */
+function linkGuia(lojaId){
+  const ls=fjLinks(lojaId),forti=S.ativos.some(a=>a.lojaId===lojaId&&/forti/i.test([a.nome,a.detalhe].join(' ')));
+  modal('Comandos para o roteador',`<p class="hint" style="margin-top:0">O roteador precisa mandar o destino de teste de cada link <b>sempre pelo mesmo link</b>. São só rotas para esses endereços: a internet da loja não muda. Faça um backup da configuração antes.</p>
+   <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end"><div><label>Roteador</label><select id="lg-t" style="width:auto"><option value="m7">MikroTik (RouterOS 7)</option><option value="m6">MikroTik (RouterOS 6)</option><option value="f" ${forti?'selected':''}>FortiGate</option></select></div></div>
+   <div id="lg-c"></div><label style="margin-top:12px">Comandos</label><pre id="lg-o" style="background:#0b1222;color:#e6ebf7;padding:12px;border-radius:9px;font-size:12px;white-space:pre-wrap;word-break:break-word;margin:0;max-height:240px;overflow:auto"></pre>
+   <button class="btn sm" id="lg-cp" style="margin-top:8px">Copiar</button>
+   <p class="hint" id="lg-n"></p>`);
+  const lim=s=>s.replace(/[^\w.\-\/ ]/g,'').trim(),g=(k,i)=>lim(document.querySelector(`[data-lg${k}="${i}"]`).value);
+  const saida=()=>{const f=$('#lg-t').value==='f';let falta=false;
+    const o=ls.map((l,i)=>{const a=g('a',i),b=f?g('b',i):'';
+      if(!a){falta=true}
+      const n='INFRAVEX link '+(i+1);
+      return f?`    edit 0\n        set dst ${l.alvo} 255.255.255.255\n        set device "${a||'INTERFACE'}"\n        ${b?'set gateway '+b:'set dynamic-gateway enable'}\n        set comment "${n}"\n    next\n    edit 0\n        set dst ${l.alvo} 255.255.255.255\n        set blackhole enable\n        set distance 254\n        set comment "${n} bloqueio"\n    next`
+        :`/ip route add dst-address=${l.alvo}/32 gateway=${a||'GATEWAY'} distance=1 comment="${n}"\n/ip route add dst-address=${l.alvo}/32 ${$('#lg-t').value==='m6'?'type=blackhole':'blackhole'} distance=250 comment="${n} bloqueio"`}).join('\n');
+    $('#lg-o').textContent=f?'config router static\n'+o+'\nend':o;$('#lg-cp').disabled=falta;$('#lg-cp').textContent=falta?'Preencha os campos acima':'Copiar';
+    $('#lg-n').innerHTML=f?'Rode na CLI do FortiGate. Se ele usa SD-WAN ou rotas de política, elas podem valer antes destas rotas: nesse caso o app vai mostrar "falta a rota no roteador" e ajustamos a regra.':'Rode no Terminal do Winbox. Se o link é por DHCP e a operadora trocar o gateway, a rota precisa ser atualizada. Se o MikroTik divide a carga entre os links (mangle/PCC), o app pode mostrar "falta a rota no roteador": nesse caso ajustamos a regra.'};
+  const campos=()=>{const f=$('#lg-t').value==='f';$('#lg-c').innerHTML=ls.map((l,i)=>`<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><div style="flex:1;min-width:200px"><label>${h(l.nome)}: ${f?'interface (ex.: wan1)':'gateway da operadora ou nome da interface PPPoE'}</label><input data-lga="${i}" maxlength="60"></div>${f?`<div style="flex:1;min-width:200px"><label>Gateway (em branco se for DHCP ou PPPoE)</label><input data-lgb="${i}" maxlength="40"></div>`:''}</div>`).join('');$('#lg-c').querySelectorAll('input').forEach(x=>x.oninput=saida);saida()};
+  $('#lg-t').onchange=campos;campos();
+  $('#lg-cp').onclick=()=>navigator.clipboard.writeText($('#lg-o').textContent).then(()=>toast('Comandos copiados')).catch(()=>alert('Selecione e copie manualmente.'));
+}
 /* ================== MONITORAMENTO (painel ao vivo) ==================
    Estado: "pulso" do servidor da loja a cada minuto (memória da API). Gráficos: histórico de 7 dias em faixas de 5 min.
    No link oficial não há pulso (a memória é da API): usa a última leitura do sinal de 5 min. */
@@ -1475,12 +1536,14 @@ function monEstado(id){
     :{k:'sem',cls:'bad',txt:'Sem sinal',sub:`Último sinal ${monHa(m)}: internet ou energia caiu, ou o computador foi desligado.`,ordem:0,idade:m,l};
   if(!l.net)return {k:'caiu',cls:'bad',txt:'Sem internet',sub:'',ordem:0,idade:m,l,vivo:1};
   if(l.perda>=20)return {k:'inst',cls:'warn',txt:'Instável',sub:`Perdendo ${l.perda}% dos pacotes neste momento.`,ordem:1,idade:m,l,vivo:1};
+  const cai=(l.lk||[]).filter(x=>x[1]==='off').map(x=>(fjLinks(id).find(y=>y.id===x[0])||{}).nome).filter(Boolean);
+  if(cai.length)return {k:'link',cls:'warn',txt:'Link caído',sub:`${cai.join(' e ')} fora do ar. A loja segue com internet pelo outro link.`,ordem:1,idade:m,l,vivo:1};
   return {k:'ok',cls:'ok',txt:'Online',sub:'',ordem:2,idade:m,l,vivo:1};
 }
 /* pontos do gráfico: {t (min), ms, max, perda, n, off, d (duração em min)} */
-function monPontos(id,per){
-  const fim=Math.floor(monAgora()/6e4),ini=fim-MON_PER[per][0],h=(MON.lojas||{})[id]||{},p=(MON.pulsos||{})[id];
-  const lk=(h.lk||[]).filter(x=>x[0]+5>ini).map(x=>({t:x[0],ms:x[1],max:x[2],perda:x[3],n:x[4],off:x[5],d:5}));
+function monPontos(id,per,lk_){
+  const fim=Math.floor(monAgora()/6e4),ini=fim-MON_PER[per][0],h=(MON.lojas||{})[id]||{},p0=(MON.pulsos||{})[id],p=lk_?(p0&&p0.ml&&p0.ml[lk_]?{m:p0.ml[lk_]}:null):p0;
+  const lk=((lk_?(h.lks||{})[lk_]:h.lk)||[]).filter(x=>x[0]+5>ini).map(x=>({t:x[0],ms:x[1],max:x[2],perda:x[3],n:x[4],off:x[5],d:5}));
   if(per==='1h'&&p&&(p.m||[]).length){
     const m=p.m.filter(x=>x[0]>=ini).map(x=>({t:x[0],ms:x[1],max:x[1],perda:Math.max(0,x[2]),n:1,off:x[3]?0:1,d:1}));
     const t0=m.length?m[0].t:Infinity;
@@ -1496,8 +1559,8 @@ const monDisp=pts=>{let n=0,o=0;pts.forEach(x=>{n+=x.n;o+=x.off});return n?100*(
 const monCls=x=>x.off>=x.n?'bad':x.off>0||x.perda>=20?'warn':'ok';
 const monHora=(t,per)=>{const d=new Date(t*6e4);return per==='7d'?`${pad(d.getDate())}/${pad(d.getMonth()+1)}`:`${pad(d.getHours())}:${pad(d.getMinutes())}`};
 const monEscala=v=>{for(const x of [20,40,60,100,200,400,600,1000,2000,4000,10000])if(v<=x)return x;return v};
-function monGrafico(el,id){
-  const per=MONP,{ini,fim,pts}=monPontos(id,per),W=Math.max(240,el.clientWidth),H=150,L=34,R=6,T=8,B=34,pw=W-L-R,ph=H-T-B;
+function monGrafico(el,ref){
+  const [id,lkId]=ref.split('|'),per=MONP,{ini,fim,pts}=monPontos(id,per,lkId),W=Math.max(240,el.clientWidth),H=lkId?116:150,L=34,R=6,T=8,B=34,pw=W-L-R,ph=H-T-B;
   if(!pts.length){el.innerHTML='<div class="mon-vazio">Ainda sem medições neste período.</div>';return}
   const x=t=>L+pw*Math.min(1,Math.max(0,(t-ini)/(fim-ini))),top=monEscala(Math.max(...pts.map(p=>p.ms),10)),y=v=>T+ph*(1-Math.min(1,v/top));
   const segs=[];let s=null,ant=null;
@@ -1511,7 +1574,7 @@ function monGrafico(el,id){
   const mira=el.querySelector('.mira'),dica=el.querySelector('.mon-dica'),svg=el.querySelector('svg');
   svg.onpointermove=e=>{const px=e.clientX-svg.getBoundingClientRect().left;let m=null;pts.forEach(p=>{if(!m||Math.abs(xc(p)-px)<Math.abs(xc(m)-px))m=p});
     const cx=xc(m),dt=new Date(m.t*6e4);mira.style.display='';mira.firstChild.setAttribute('x1',cx);mira.firstChild.setAttribute('x2',cx);const c=mira.lastChild;c.style.display=m.ms<0?'none':'';c.setAttribute('cx',cx);c.setAttribute('cy',m.ms<0?0:y(m.ms));
-    dica.innerHTML=`<b>${m.ms<0?(m.off?'Sem internet':'Sem ping'):m.ms+' ms'}</b>${m.max>m.ms?`<span>pico ${m.max} ms</span>`:''}<span>perda ${m.perda}%</span>${m.off?`<span>fora do ar: ${m.off} de ${m.n} min</span>`:''}<i>${pad(dt.getDate())}/${pad(dt.getMonth()+1)} ${pad(dt.getHours())}:${pad(dt.getMinutes())}</i>`;
+    dica.innerHTML=`<b>${m.ms<0?(m.off?(lkId?'Link fora do ar':'Sem internet'):'Sem ping'):m.ms+' ms'}</b>${m.max>m.ms?`<span>pico ${m.max} ms</span>`:''}<span>perda ${m.perda}%</span>${m.off?`<span>fora do ar: ${m.off} de ${m.n} min</span>`:''}<i>${pad(dt.getDate())}/${pad(dt.getMonth()+1)} ${pad(dt.getHours())}:${pad(dt.getMinutes())}</i>`;
     dica.style.display='';dica.style.left=Math.min(W-dica.offsetWidth-4,Math.max(0,cx+12>W-dica.offsetWidth?cx-dica.offsetWidth-12:cx+12))+'px'};
   svg.onpointerleave=()=>{mira.style.display=dica.style.display='none'};
 }
@@ -1534,12 +1597,24 @@ function monEquips(id,e){
   }).sort((x,y)=>({off:0,nome:1,ok:2,sem:3}[x.k]-{off:0,nome:1,ok:2,sem:3}[y.k])||(y.a.critico?1:0)-(x.a.critico?1:0)||String(x.a.nome).localeCompare(String(y.a.nome)));
 }
 const MON_EQ={ok:['ok','online'],off:['bad','offline'],nome:['warn','nome não achado'],sem:['n','sem leitura']};
+/* um bloco por link: estado, latência, perda, disponibilidade e gráfico */
+function monLinks(id,e){
+  const ls=fjLinks(id);if(ls.length<2)return '';
+  const lidos=new Map(((e.l&&e.l.lk)||[]).map(x=>[x[0],x])),temHist=((MON.lojas||{})[id]||{}).lks;
+  if(!lidos.size&&!temHist)return `<p class="mon-s">Links ${ls.map(l=>h(l.nome)).join(' e ')}: a medição em separado começa quando o farejador deste servidor passar para a versão 1.13 (automático).</p><div class="mon-t">Latência da internet (ms)</div><div class="mon-gr" data-mg="${id}"></div>`;
+  return ls.map(l=>{const x=e.vivo?lidos.get(l.id):null,d=monDisp(monPontos(id,MONP,l.id).pts);
+    const [c,tx]=!x?['n','sem leitura']:x[1]==='ok'?(x[3]>=20?['warn','instável']:['ok','no ar']):x[1]==='off'?['bad','fora do ar']:['warn','falta a rota no roteador'];
+    return `<div class="mon-lk"><div class="mon-lh"><b>${h(l.nome)}</b>${e.vivo&&e.l.uso===l.id&&x&&x[1]==='ok'?'<em>em uso</em>':''}<span class="mon-p p-${c}"><i></i>${tx}</span></div>
+     <div class="mon-ln">${x&&x[1]==='ok'?`<span><b>${x[2]<0?'—':x[2]+' ms'}</b> latência</span><span><b>${x[3]}%</b> perda</span>`:''}<span><b>${d==null?'—':fmtPct(d)}</b> disponível ${MONP}</span></div>
+     ${x&&x[1]==='rota'?'<p class="mon-s">Os testes dos links estão saindo pelo mesmo caminho. Em Farejador de rede, nesta loja, veja "Comandos para o roteador".</p>':''}
+     <div class="mon-gr" data-mg="${id}|${l.id}"></div></div>`}).join('');
+}
 function monTabela(id,g){
   const passo=MONP==='1h'?5:MONP==='24h'?60:1440,m={};
   g.pts.forEach(p=>{const d=new Date(p.t*6e4);if(passo===1440)d.setHours(0,0,0,0);else d.setMinutes(passo===60?0:d.getMinutes()-d.getMinutes()%5,0,0);const o=m[+d]=m[+d]||{s:0,c:0,max:-1,n:0,off:0,pd:0};if(p.ms>=0){const w=p.n-p.off||1;o.s+=p.ms*w;o.c+=w;o.max=Math.max(o.max,p.max)}o.n+=p.n;o.off+=p.off;o.pd+=p.perda*p.n});
-  const ks=Object.keys(m).sort((a,b)=>b-a),q=((fjVig(id)||{}).quedas||[]).slice(0,8);
+  const ks=Object.keys(m).sort((a,b)=>b-a),q=((fjVig(id)||{}).quedas||[]).slice(0,8),ql=linkQuedas(id).slice(0,8);
   return `<div class="mon-tab"><table><tr><th>${passo===1440?'Dia':'Hora'}</th><th>Latência</th><th>Pico</th><th>Perda</th><th>Fora do ar</th></tr>${ks.map(k=>{const o=m[k],d=new Date(+k);return `<tr><td>${passo===1440?pad(d.getDate())+'/'+pad(d.getMonth()+1):pad(d.getHours())+':'+pad(d.getMinutes())}</td><td>${o.c?Math.round(o.s/o.c)+' ms':'—'}</td><td>${o.max>=0?o.max+' ms':'—'}</td><td>${Math.round(o.pd/(o.n||1))}%</td><td>${o.off?fjDur(o.off):'—'}</td></tr>`}).join('')}</table></div>
-  ${q.length?`<div class="mon-qd"><b>Últimas quedas</b>${q.map(x=>`<div>${fmtDH(x.ini)} • ${fjDur(x.min)} • ${x.roteador?'falha da operadora':'roteador, energia ou cabo'}</div>`).join('')}</div>`:''}`;
+  ${q.length?`<div class="mon-qd"><b>Últimas quedas</b>${q.map(x=>`<div>${fmtDH(x.ini)} • ${fjDur(x.min)} • ${x.roteador?'falha da operadora':'roteador, energia ou cabo'}</div>`).join('')}</div>`:''}${ql.length?`<div class="mon-qd"><b>Quedas por link</b>${ql.map(x=>`<div>${h(x.link)} • ${fmtDH(x.ini)} • ${fjDur(x.min)}</div>`).join('')}</div>`:''}`;
 }
 VIEWS.monitor=()=>{
   if(!MON||!FJ){
@@ -1556,8 +1631,8 @@ VIEWS.monitor=()=>{
   const vis=mons.filter(l=>!MONL||l.id===MONL).sort((a,b)=>est.get(a.id).ordem-est.get(b.id).ordem||lojaNome(a.id).localeCompare(lojaNome(b.id)));
   const eqs=new Map(vis.map(l=>[l.id,monEquips(l.id,est.get(l.id))])),todos=[...eqs.values()].flat();
   const gs_=new Map(vis.map(l=>[l.id,monPontos(l.id,MONP)]));
-  const on=vis.filter(l=>['ok','antigo'].includes(est.get(l.id).k)).length,eOn=todos.filter(x=>x.k==='ok').length,eOff=todos.filter(x=>x.k==='off').length,crit=todos.filter(x=>x.k==='off'&&x.a.critico).length;
-  const disp=monDisp([...gs_.values()].flatMap(g=>g.pts)),prob=vis.filter(l=>['sem','caiu','inst'].includes(est.get(l.id).k)).length;
+  const on=vis.filter(l=>['ok','antigo','link'].includes(est.get(l.id).k)).length,eOn=todos.filter(x=>x.k==='ok').length,eOff=todos.filter(x=>x.k==='off').length,crit=todos.filter(x=>x.k==='off'&&x.a.critico).length;
+  const disp=monDisp([...gs_.values()].flatMap(g=>g.pts)),prob=vis.filter(l=>['sem','caiu','inst','link'].includes(est.get(l.id).k)).length;
   const kp=(v,l,d,c)=>`<div class="mon-k ${c||''}"><span>${l}</span><b>${v}</b><i>${d}</i></div>`;
   const pill=e=>`<span class="mon-p p-${e.cls}"><i></i>${e.txt}</span>`;
   raiz.innerHTML=`<div class="mon-bar"><div class="mon-seg" role="group" aria-label="Período">${Object.keys(MON_PER).map(p=>`<button data-mp="${p}" class="${p===MONP?'on':''}">${p}</button>`).join('')}</div>
@@ -1569,7 +1644,7 @@ VIEWS.monitor=()=>{
     return `<section class="mon-c c-${e.cls}"><header><b>${h(lojaNome(l.id))}</b>${pill(e)}</header>
      ${e.sub?`<p class="mon-s">${h(e.sub)}</p>`:''}
      <div class="mon-n"><div><b>${num(r?r.ms:-1,' ms')}</b><span>Latência</span></div><div><b>${num(r?r.perda:-1,'%')}</b><span>Perda</span></div><div><b>${num(r?r.gw:-1,' ms')}</b><span>Roteador</span></div><div><b>${d==null?'—':fmtPct(d)}</b><span>Disponível ${MONP}</span></div></div>
-     <div class="mon-t">Latência da internet (ms)</div><div class="mon-gr" data-mg="${l.id}"></div>
+     ${monLinks(l.id,e)||`<div class="mon-t">Latência da internet (ms)</div><div class="mon-gr" data-mg="${l.id}"></div>`}
      ${eq.length?`<div class="mon-t">Equipamentos <b>${e.vivo||e.k==='antigo'?`${n} de ${eq.length} online`:'sem leitura agora'}</b></div><div class="mon-eq">${eq.map(({a,k,ms})=>`<div class="mon-e e-${MON_EQ[k][0]}" title="${h(a.nome)} • ${h(a.tipo||'')} • ${h(ipDe(a)||'sem IP')} • ${MON_EQ[k][1]}"><div><i></i><b>${h(a.nome)}</b>${a.critico?'<em title="Equipamento crítico">★</em>':''}</div><span>${k==='ok'?(ms==null?'online':ms<1?'online • <1 ms':`online • ${ms} ms`):MON_EQ[k][1]}</span>${monFaixaEq(l.id,a.id,g)}</div>`).join('')}</div>`:'<p class="mon-s">Nenhum equipamento com IP cadastrado nesta loja.</p>'}
      <details data-md="${l.id}" ${MONAB.has(l.id)?'open':''}><summary>Tabela e últimas quedas</summary>${monTabela(l.id,g)}</details>
      <footer>${[e.idade!=null?`Leitura ${monHa(e.idade)}`:'',v.host?h(v.host):'',v.ip?`IP ${h(v.ip)}`:''].filter(Boolean).join(' • ')}</footer></section>`}).join('')||'<div class="mon-vazio">Nenhuma loja com servidor monitorando. Instale o farejador no servidor da loja (menu Farejador de rede).</div>'}</div>
@@ -1872,10 +1947,10 @@ function fjVigiaCard(lojaId){
    </div>
    <div class="hint" id="vg-hint" style="margin-top:6px">${VG_HINT[modo]} Quedas de menos de 2 min só ficam registradas.</div>
    ${quedas.length?`<div style="margin-top:10px"><b style="font-size:13px">Últimas quedas</b>${quedas.map(q=>`<div style="display:flex;gap:10px;flex-wrap:wrap;font-size:13px;margin-top:4px"><span>${fmtDH(q.ini)} → ${fmtDH(q.fim)}</span><b>${fjDur(q.min)}</b><span class="muted">${q.roteador?'roteador ok: falha da operadora':'roteador também caiu: energia, roteador ou cabo'}</span></div>`).join('')}</div>`:''}
-  </div>`;
+   ${fjLinksHtml(lojaId)}</div>`;
 }
 function fjBindVigia(){
-  const s=$('#vg-modo');if(!s)return;
+  fjBindLinks();const s=$('#vg-modo');if(!s)return;
   s.onchange=()=>{$('#vg-hr').style.display=s.value==='horario'?'block':'none';$('#vg-hint').textContent=VG_HINT[s.value]+' Quedas de menos de 2 min só ficam registradas.'};
   const q=(a,i)=>document.querySelector(`[${a}="${i}"]`);
   document.querySelectorAll('[data-vga]').forEach(c=>c.onchange=()=>{const i=c.dataset.vga;q('data-vgab',i).disabled=q('data-vgfe',i).disabled=!c.checked;q('data-vgd',i).classList.toggle('fechado',!c.checked)});
