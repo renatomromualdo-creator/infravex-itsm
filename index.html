@@ -423,6 +423,7 @@ a.chip{cursor:pointer;transition:filter .15s}a.chip:hover{filter:brightness(.96)
     <div class="nav-sec">Operação</div>
     <a data-v="dashboard"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Dashboard</a>
     <a data-v="chamados"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0v5a2 2 0 0 1-2 2h-2v-7h4M3 12v5a2 2 0 0 0 2 2h2v-7H3"/></svg>Chamados</a>
+    <a data-v="agenda"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M12 13v3l2 1"/></svg>Agenda de visitas</a>
     <a data-v="fechamento"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 15.5l2 2 4-4"/></svg>Fechamento mensal</a>
     <a data-v="relatorios"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 18v-3M12 18v-6M16 18v-2"/></svg>Relatórios</a>
     <a data-v="orcamentos"><svg viewBox="0 0 24 24"><path d="M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M9 7h6M9 11h6M9 15h4"/></svg>Orçamentos</a>
@@ -457,7 +458,7 @@ const ehIncidente=t=>t.natureza==='Incidente';
 const STATUS=['Aberto','Em andamento','Aguardando cliente','Aguardando terceiro','Resolvido'];
 /* status em que o chamado está parado por causa do cliente ou de um terceiro: o relógio do SLA fica pausado */
 const AGUARD=s=>/^Aguardando/.test(String(s||''));
-const CANAIS=['WhatsApp','Telefone','E-mail','Presencial','Monitoramento'];
+const CANAIS=['WhatsApp','Telefone','E-mail','Presencial','Monitoramento','Área do cliente'];
 const TIPOS_ATIVO=['PC / Caixa','Servidor','Impressora','Roteador / Firewall','Antena Wi-Fi','Switch','Câmera / DVR','Nobreak','Certificado digital','Licença / Software','Outro'];
 
 const uid=()=>Math.random().toString(36).slice(2,10);
@@ -536,26 +537,29 @@ function telaLogin(msg){
     }catch(e){aviso('Não foi possível conectar. Verifique a internet.')}
     finally{b.disabled=false;b.textContent='Entrar';d.querySelector('#tl-s').value=''}
   };
-}function save(){
+}/* auto=true: gravação do próprio app (chamado de cliente que chegou); num conflito não mostra aviso, tenta de novo depois */
+let manual=false;
+function save(auto){
   cache();
   if(!REMOTE)return;
+  if(auto!==true)manual=true;
   dirty=true;setSync('Salvando…','warn');
   clearTimeout(pending);pending=setTimeout(push,700);
 }
 async function push(){
   pending=null;
   if(saving){pending=setTimeout(push,500);return}
-  saving=true;dirty=false;
+  saving=true;dirty=false;const man=manual;manual=false;
   try{
     const r=await gs('salvar',JSON.stringify(S),VER);
     if(r.conflito){
-      S=JSON.parse(r.dados);VER=S._ver||0;cache();rerender();setSync('Atualizado','ok');
-      alert('Os dados foram alterados em outro aparelho. A tela foi atualizada com a versão mais recente. Confira e refaça a última alteração, se necessário.');
+      S=JSON.parse(r.dados);VER=S._ver||0;cache();if(man||PED_TELAS.includes(VIEW))rerender();setSync('Atualizado','ok');
+      if(man)alert('Os dados foram alterados em outro aparelho. A tela foi atualizada com a versão mais recente. Confira e refaça a última alteração, se necessário.');
     }else{
       VER=r.ver;S._ver=VER;cache();setSync('Salvo no Drive','ok');
       clearTimeout(window._mir);window._mir=setTimeout(()=>gs('espelharPlanilha').catch(()=>{}),5000);
     }
-  }catch(e){dirty=true;setSync('Erro ao salvar – tentando de novo','bad');clearTimeout(pending);if(e.message!=='sessao')pending=setTimeout(push,10000)}
+  }catch(e){dirty=true;manual=manual||man;setSync('Erro ao salvar – tentando de novo','bad');clearTimeout(pending);if(e.message!=='sessao')pending=setTimeout(push,10000)}
   saving=false;
   if(dirty&&!pending)pending=setTimeout(push,300);
 }
@@ -574,6 +578,7 @@ async function boot(){
   }
   COMP=compPadrao();
   rerender();
+  setTimeout(pedidosTrazer,1500);
 }
 /* Mês padrão: fica no mês anterior até ele ser encerrado
    (todas as lojas com fechamento salvo); depois, mês atual. */
@@ -713,7 +718,7 @@ VIEWS.dashboard=()=>{
   $('#main').innerHTML=`
   <div class="dash-hd"><div class="pg-hd" style="margin:0"><div><div class="eyebrow">Dashboard • ${h(compLongo(COMP))}</div><h1 class="page">${saudacao()}, ${h(S.config.usuario||'Renato')} 👋</h1><p class="sub">${h(hojeLongo())} • ${rows.length} loja${rows.length===1?'':'s'} acompanhada${rows.length===1?'':'s'}</p></div><div class="spacer"></div>
     <label class="comp-pill" style="margin:0">Competência ${compSelect()}</label><button class="btn primary" onclick="editChamado()">+ Novo chamado</button></div>
-    <div class="chips" id="dash-chips">${foraSla.length?`<a class="chip c-r" data-go="chamados">${foraSla.length} chamado${foraSla.length===1?'':'s'} fora do SLA</a>`:''}${semFech.length?`<a class="chip c-y" data-go="fechamento">${semFech.length} fechamento${semFech.length===1?'':'s'} pendente${semFech.length===1?'':'s'}</a>`:''}<span id="chip-fj"></span>${!foraSla.length&&!semFech.length?'<span class="chip c-g" id="chip-ok">Tudo em dia</span>':''}</div></div>
+    <div class="chips" id="dash-chips">${pedNovos().length?`<a class="chip c-r" data-go="chamados">${pedNovos().length} chamado${pedNovos().length===1?'':'s'} de cliente para atender</a>`:''}${foraSla.length?`<a class="chip c-r" data-go="chamados">${foraSla.length} chamado${foraSla.length===1?'':'s'} fora do SLA</a>`:''}${semFech.length?`<a class="chip c-y" data-go="fechamento">${semFech.length} fechamento${semFech.length===1?'':'s'} pendente${semFech.length===1?'':'s'}</a>`:''}<span id="chip-fj"></span>${!foraSla.length&&!semFech.length&&!pedNovos().length?'<span class="chip c-g" id="chip-ok">Tudo em dia</span>':''}</div></div>
   <div class="grid g5">
     ${kpi(rows.length,'Lojas atendidas',S.clientes.filter(c=>!c.parceiro).length+' cliente(s)','loja')}
     ${kpi(tot('abertos'),'Atendimentos',tot('resolvidos')+' resolvidos no mês','atend','vio')}
@@ -839,7 +844,7 @@ function editChamado(id,pre){
     <div style="grid-column:1/-1"><label>Períodos aguardando cliente/terceiro (não contam no SLA)</label><div id="c-pzl"></div><button type="button" class="btn sm" id="c-pzadd">+ Adicionar período</button></div>
     <div style="grid-column:1/-1"><label>Descrição do problema</label><textarea id="c-desc">${h(t.descricao)}</textarea></div>
     <div style="grid-column:1/-1"><label>Solução aplicada</label><textarea id="c-sol">${h(t.solucao)}</textarea>
-     <label style="margin-top:8px;display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-vis" style="width:auto" ${t.visivelCliente===true?'checked':''}> Mostrar a descrição e a solução ao cliente</label><div class="hint">O título, o status e as datas sempre aparecem na área do cliente. Não escreva senhas no título nem, se marcar esta opção, na descrição e na solução.</div></div>
+     <label style="margin-top:8px;display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-vis" style="width:auto" ${t.visivelCliente===true?'checked':''}> Mostrar a descrição e a solução ao cliente</label><div class="hint">O título, o status e as datas sempre aparecem na área do cliente${t.pedido?', assim como o texto que ele mesmo escreveu ao abrir':''}. Não escreva senhas no título nem, se marcar esta opção, na descrição e na solução.</div></div>
     <div><label>Tempo gasto (minutos)</label><input type="number" id="c-min" value="${h(t.minutos)}"></div>
   </div>
   ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="c-del">Excluir chamado</button></div>`:''}`,()=>{
@@ -871,8 +876,82 @@ function exportCSV(){
 }
 function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click()}
 
-/* ================== FECHAMENTO MENSAL ================== */
-let FLOJA='';
+/* ================== CHAMADOS ABERTOS PELOS CLIENTES ==================
+   O cliente grava o pedido numa caixa de entrada no servidor. Aqui ele vira chamado, com número.
+   Só entra quando não há nada sendo salvo nem janela aberta, para nunca atrapalhar o que você está fazendo. */
+const PED_TELAS=['dashboard','chamados','agenda','monitor'];
+const pedNovos=()=>S.chamados.filter(t=>t.pedido&&t.status==='Aberto');
+let _pedT=0,_pedOcup=false;const _pedAv=new Set();
+async function pedidosTrazer(){
+  if(!REMOTE||document.hidden||!S||_pedOcup||Date.now()-_pedT<15000||(API&&!sessao()))return;
+  _pedOcup=true;_pedT=Date.now();
+  try{
+    const l=await gs('pedidosClientes');
+    const tem=()=>{const v=new Set([...(S.cliVistos||[]),...S.chamados.map(t=>t.id)]);return (l||[]).filter(p=>/^cli[0-9a-f]{20}$/.test(p.id)&&!v.has(p.id))};
+    const nv=tem();if(!nv.length)return;
+    const av=nv.filter(p=>!_pedAv.has(p.id));av.forEach(p=>_pedAv.add(p.id));
+    if(av.length)toast(av.length===1?`Novo chamado de cliente: ${av[0].titulo} (${lojaNome(av[0].lojaId)})`:`${av.length} chamados novos abertos por clientes`,8000);
+    if(dirty||saving||pending||$('#modal-root').innerHTML||!PED_TELAS.includes(VIEW)){_pedT=0;return}
+    S.cliVistos=S.cliVistos||[];
+    nv.sort((a,b)=>a.em.localeCompare(b.em)).forEach(p=>{
+      S.cliVistos.push(p.id);if(!loja(p.lojaId))return;
+      S.chamados.push({id:p.id,num:++S.seq,lojaId:p.lojaId,titulo:p.titulo,natureza:p.parada?'Incidente':'Solicitação',categoria:CATEGORIAS.includes(p.categoria)?p.categoria:'Outros',prioridade:p.parada?'Alta':'Média',status:'Aberto',canal:'Área do cliente',tipo:'Remoto',cobravel:false,abertura:p.abertura,resolucao:'',
+        descricao:p.texto+'\n\nAberto pelo cliente: '+(p.nome||p.u)+(p.contato?'\nFalar com: '+p.contato:'')+(p.parada?'\n\nO cliente marcou: loja parada.':''),solucao:'',visivelCliente:false,minutos:0,pausas:[],
+        pedido:{u:p.u,nome:p.nome,contato:p.contato,texto:p.texto,parada:!!p.parada,em:p.em}});
+    });
+    S.cliVistos=S.cliVistos.slice(-500);
+    save(true);
+    const ae=document.activeElement;
+    if((VIEW==='dashboard'||VIEW==='chamados')&&!(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&$('#main').contains(ae))){const y=window.scrollY;VIEWS[VIEW]();window.scrollTo(0,y)}
+  }catch(e){}
+  finally{_pedOcup=false}
+}
+setInterval(pedidosTrazer,60000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(pedidosTrazer,2500)});
+
+/* ================== AGENDA DE VISITAS ================== */
+const AG_TIPOS=['Preventiva','Visita técnica'],AG_ST=['Agendada','Realizada','Cancelada'];
+let AGLOJA='';
+const agHoje=()=>nowLocal().slice(0,10);
+const agDia=s=>{const d=new Date(s+'T12:00');return d.toLocaleDateString('pt-BR',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'}).replace('.','')};
+VIEWS.agenda=()=>{
+  S.agenda=S.agenda||[];
+  if(!lojasOp().length){$('#main').innerHTML='<h1 class="page">Agenda de visitas</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
+  const hoje=agHoje(),ops=new Set(lojasOp().map(l=>l.id));
+  const list=S.agenda.filter(v=>ops.has(v.lojaId)&&(!AGLOJA||v.lojaId===AGLOJA));
+  const prox=list.filter(v=>v.status==='Agendada').sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
+  const feitas=list.filter(v=>v.status!=='Agendada').sort((a,b)=>b.data.localeCompare(a.data)).slice(0,60);
+  const tag=v=>v.status==='Realizada'?'<span class="tag t-ok">Realizada</span>':v.status==='Cancelada'?'<span class="tag t-n">Cancelada</span>':v.data<hoje?'<span class="tag t-bad">Atrasada</span>':v.data===hoje?'<span class="tag t-warn">Hoje</span>':'<span class="tag t-b">Agendada</span>';
+  const tab=(arr,vz)=>arr.length?`<table class="resp"><tr><th>Data</th><th>Loja</th><th>Tipo</th><th>Situação</th><th></th></tr>${arr.map(v=>`<tr><td><b>${h(agDia(v.data))}</b>${v.hora?' '+h(v.hora):''}</td><td class="full">${h(lojaNome(v.lojaId))}${v.obs?`<div class="muted" style="font-size:12px">${h(v.obs)}</div>`:''}</td><td>${h(v.tipo)}</td><td>${tag(v)}</td><td class="right full" style="white-space:nowrap">${v.status==='Agendada'?`<button class="btn sm primary" data-ag-ok="${h(v.id)}">Marcar como feita</button> `:''}<button class="btn sm" data-ag-ed="${h(v.id)}">Editar</button></td></tr>`).join('')}</table>`:`<div class="empty">${vz}</div>`;
+  $('#main').innerHTML=`<h1 class="page">Agenda de visitas</h1><p class="sub">Preventivas e visitas técnicas de cada loja. O cliente vê as datas na área dele; a observação é só sua.</p>
+  <div class="toolbar"><select id="ag-loja" style="width:auto">${lojaOptions(AGLOJA,true)}</select><div class="spacer"></div><button class="btn primary" id="ag-novo">+ Agendar visita</button></div>
+  <div class="card pnl"><div class="pnl-h"><h3>Próximas</h3><div class="spacer"></div><span class="tag t-n">${prox.length}</span></div><div class="pnl-b">${tab(prox,'Nenhuma visita agendada.')}</div></div>
+  <div class="card pnl" style="margin-top:18px"><div class="pnl-h"><h3>Realizadas e canceladas</h3></div><div class="pnl-b">${tab(feitas,'Nada por aqui ainda.')}</div></div>`;
+  $('#ag-loja').onchange=e=>{AGLOJA=e.target.value;VIEWS.agenda()};
+  $('#ag-novo').onclick=()=>agEditar();
+  document.querySelectorAll('[data-ag-ed]').forEach(b=>b.onclick=()=>agEditar(b.dataset.agEd));
+  document.querySelectorAll('[data-ag-ok]').forEach(b=>b.onclick=()=>{const v=S.agenda.find(x=>x.id===b.dataset.agOk);if(!v)return;
+    if(v.data>agHoje()){if(!confirm('Esta visita está marcada para '+agDia(v.data)+'. Marcar como feita hoje?'))return;v.data=agHoje();v.hora=''}
+    v.status='Realizada';save();VIEWS.agenda()});
+};
+function agEditar(id){
+  const v=S.agenda.find(x=>x.id===id)||{lojaId:AGLOJA||lojasOp()[0].id,data:'',hora:'',tipo:'Preventiva',status:'Agendada',obs:''};
+  const op=(a,s)=>a.map(o=>`<option ${o===s?'selected':''}>${o}</option>`).join('');
+  modal(id?'Visita':'Agendar visita',`<div class="grid g2"><div style="grid-column:1/-1"><label>Loja</label><select id="ag-l">${lojaOptions(v.lojaId)}</select></div>
+   <div><label>Data</label><input type="date" id="ag-d" value="${h(v.data)}"></div><div><label>Hora (opcional)</label><input type="time" id="ag-h" value="${h(v.hora||'')}"></div>
+   <div><label>Tipo</label><select id="ag-t">${op(AG_TIPOS,v.tipo)}</select></div><div><label>Situação</label><select id="ag-s">${op(AG_ST,v.status)}</select></div>
+   <div style="grid-column:1/-1"><label>Observação (só você vê)</label><textarea id="ag-o">${h(v.obs||'')}</textarea></div></div>
+   ${id?'<div style="margin-top:14px"><button class="btn sm danger" id="ag-del">Excluir visita</button></div>':''}`,()=>{
+    if(!/^\d{4}-\d\d-\d\d$/.test(val('ag-d'))){alert('Informe a data.');return false}
+    if(val('ag-s')==='Realizada'&&val('ag-d')>agHoje()){alert('Uma visita realizada não pode ter data futura.');return false}
+    const n={lojaId:val('ag-l'),data:val('ag-d'),hora:val('ag-h'),tipo:val('ag-t'),status:val('ag-s'),obs:val('ag-o')};
+    const ex=id&&S.agenda.find(x=>x.id===id);if(ex)Object.assign(ex,n);else S.agenda.push({id:uid(),...n});
+    save();VIEWS.agenda();
+  });
+  if(id)$('#ag-del').onclick=()=>{if(confirm('Excluir esta visita da agenda?')){S.agenda=S.agenda.filter(x=>x.id!==id);save();closeModal();VIEWS.agenda()}};
+}
+
+/* ================== FECHAMENTO MENSAL ================== */let FLOJA='';
 VIEWS.fechamento=(lojaId)=>{
   if(lojaId)FLOJA=lojaId;
   if(!lojasOp().length){$('#main').innerHTML='<h1>Fechamento mensal</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
@@ -2548,7 +2627,7 @@ VIEWS.config=()=>{
    ${REMOTE?`<div id="em-box" style="margin-top:10px"><div class="hint">Carregando...</div></div>`:'<div class="hint" style="margin-top:8px">Disponível no link oficial e no app do celular.</div>'}</div>
   ${GAS?`<div class="card" style="margin-top:14px"><b>Usuários do app</b> <span class="tag t-warn">acesso total</span><div class="hint">Quem entra por aqui vê e altera tudo. Para clientes, use "Acesso dos clientes", logo abaixo. Login do app instalado (<a class="link" href="${APP_URL}" target="_blank" rel="noopener">${APP_URL}</a>) em qualquer computador ou celular. Só este link oficial, que exige a sua conta Google, cria usuários e troca senhas.</div>
    <div id="us-box" style="margin-top:10px"><div class="hint">Carregando...</div></div></div>
-  <div class="card" style="margin-top:14px"><b>Acesso dos clientes</b><div class="hint">O cliente entra em <a class="link" href="${APP_URL}cliente/" target="_blank" rel="noopener">${APP_URL}cliente/</a> e vê só as lojas que você marcar: saúde, monitoramento e chamados. É só consulta: ele não altera nada e não vê documentação, senhas nem valores.</div>
+  <div class="card" style="margin-top:14px"><b>Acesso dos clientes</b><div class="hint">O cliente entra em <a class="link" href="${APP_URL}cliente/" target="_blank" rel="noopener">${APP_URL}cliente/</a> e vê só as lojas que você marcar: saúde, monitoramento, chamados e visitas. Ele pode abrir chamados (você recebe um alerta no Telegram); fora isso não altera nada, e não vê documentação, senhas nem valores.</div>
    <div id="uc-box" style="margin-top:10px"><div class="hint">Carregando...</div></div></div>
   <div class="card" style="margin-top:14px"><b>Chave do farejador (notebook)</b><div class="hint">Usada só pelo farejador manual do notebook nas visitas. Ela não abre o app: só envia farejadas.</div>
    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><code id="ch-val" style="font-size:14px;word-break:break-all">••••••••••••</code>
