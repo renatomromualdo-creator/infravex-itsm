@@ -20,6 +20,6 @@ self.addEventListener('fetch', e => {
       const c = r.clone();
       caches.open(CACHE).then(cc => cc.put(e.request, c));
       return r;
-    }).catch(() => caches.match(e.request).then(r => r || caches.match('index.html')))
+    }).catch(() => caches.match(e.request).then(r => r || (u.pathname.includes('/cliente/') ? Response.error() : caches.match('index.html'))))
   );
 });

@@ -528,6 +528,8 @@ function telaLogin(msg){
       if(r.erro==='bloqueado'){aviso('Muitas tentativas com erro. Aguarde 15 minutos e tente de novo.');return}
       if(r.erro==='login'){aviso('Usuário ou senha incorretos.');return}
       if(!r.ok){aviso('Não foi possível entrar agora. Tente de novo em instantes.');return}
+      // usuário de cliente: este app não é para ele; segue logado na área do cliente
+      if(r.r.papel==='cliente'){try{(pub?sessionStorage:localStorage).setItem('infravex-cliente-sessao',r.r.token)}catch(e){}location.href='cliente/';return}
       limparSessao();
       try{(pub?sessionStorage:localStorage).setItem(SESS,r.r.token)}catch(e){}
       d.remove();boot();
@@ -836,12 +838,13 @@ function editChamado(id,pre){
     <div><label>Resolução</label><input type="datetime-local" id="c-res" value="${h(t.resolucao||'')}"><div class="hint">Preenchido automaticamente ao marcar Resolvido</div></div>
     <div style="grid-column:1/-1"><label>Períodos aguardando cliente/terceiro (não contam no SLA)</label><div id="c-pzl"></div><button type="button" class="btn sm" id="c-pzadd">+ Adicionar período</button></div>
     <div style="grid-column:1/-1"><label>Descrição do problema</label><textarea id="c-desc">${h(t.descricao)}</textarea></div>
-    <div style="grid-column:1/-1"><label>Solução aplicada</label><textarea id="c-sol">${h(t.solucao)}</textarea></div>
+    <div style="grid-column:1/-1"><label>Solução aplicada</label><textarea id="c-sol">${h(t.solucao)}</textarea>
+     <label style="margin-top:8px;display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-vis" style="width:auto" ${t.visivelCliente===true?'checked':''}> Mostrar a descrição e a solução ao cliente</label><div class="hint">O título, o status e as datas sempre aparecem na área do cliente. Não escreva senhas no título nem, se marcar esta opção, na descrição e na solução.</div></div>
     <div><label>Tempo gasto (minutos)</label><input type="number" id="c-min" value="${h(t.minutos)}"></div>
   </div>
   ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="c-del">Excluir chamado</button></div>`:''}`,()=>{
     if(!val('c-tit')){alert('Informe o título.');return false}
-    const n={...t,titulo:val('c-tit'),lojaId:val('c-loja'),natureza:val('c-nat'),categoria:val('c-cat'),prioridade:val('c-pri'),status:val('c-st'),canal:val('c-can'),tipo:val('c-tipo'),cobravel:val('c-cob'),abertura:val('c-ab'),resolucao:val('c-res'),descricao:val('c-desc'),solucao:val('c-sol'),minutos:+val('c-min')||0};
+    const n={...t,titulo:val('c-tit'),lojaId:val('c-loja'),natureza:val('c-nat'),categoria:val('c-cat'),prioridade:val('c-pri'),status:val('c-st'),canal:val('c-can'),tipo:val('c-tipo'),cobravel:val('c-cob'),abertura:val('c-ab'),resolucao:val('c-res'),descricao:val('c-desc'),solucao:val('c-sol'),visivelCliente:$('#c-vis').checked,minutos:+val('c-min')||0};
     if(n.status==='Resolvido'&&!n.resolucao)n.resolucao=nowLocal();
     if(n.status!=='Resolvido')n.resolucao='';
     // pausa do SLA: abre ao entrar em 'Aguardando…' e fecha ao sair
@@ -2543,8 +2546,10 @@ VIEWS.config=()=>{
    <div class="grid g3" style="margin-top:12px">${(()=>{const e=empresa();return [['razao','Razão social'],['cnpj','CNPJ'],['telefone','Telefone / WhatsApp'],['email','E-mail'],['pix','Chave Pix']].map(([k,l])=>`<div><label>${l}</label><input id="emp-${k}" value="${h(k==='cnpj'||k==='pix'?fmtDoc(e[k]):k==='telefone'?fmtFone(e[k]):e[k])}"></div>`).join('')})()}</div></div>
   <div class="card" style="margin-top:14px"><b>E-mail dos relatórios</b><div class="hint">Envio do Resumo mensal em PDF direto para o cliente (Relatórios ou Fechamento → ✉).</div>
    ${REMOTE?`<div id="em-box" style="margin-top:10px"><div class="hint">Carregando...</div></div>`:'<div class="hint" style="margin-top:8px">Disponível no link oficial e no app do celular.</div>'}</div>
-  ${GAS?`<div class="card" style="margin-top:14px"><b>Usuários do app</b><div class="hint">Login do app instalado (<a class="link" href="${APP_URL}" target="_blank" rel="noopener">${APP_URL}</a>) em qualquer computador ou celular. Só este link oficial, que exige a sua conta Google, cria usuários e troca senhas.</div>
+  ${GAS?`<div class="card" style="margin-top:14px"><b>Usuários do app</b> <span class="tag t-warn">acesso total</span><div class="hint">Quem entra por aqui vê e altera tudo. Para clientes, use "Acesso dos clientes", logo abaixo. Login do app instalado (<a class="link" href="${APP_URL}" target="_blank" rel="noopener">${APP_URL}</a>) em qualquer computador ou celular. Só este link oficial, que exige a sua conta Google, cria usuários e troca senhas.</div>
    <div id="us-box" style="margin-top:10px"><div class="hint">Carregando...</div></div></div>
+  <div class="card" style="margin-top:14px"><b>Acesso dos clientes</b><div class="hint">O cliente entra em <a class="link" href="${APP_URL}cliente/" target="_blank" rel="noopener">${APP_URL}cliente/</a> e vê só as lojas que você marcar: saúde, monitoramento e chamados. É só consulta: ele não altera nada e não vê documentação, senhas nem valores.</div>
+   <div id="uc-box" style="margin-top:10px"><div class="hint">Carregando...</div></div></div>
   <div class="card" style="margin-top:14px"><b>Chave do farejador (notebook)</b><div class="hint">Usada só pelo farejador manual do notebook nas visitas. Ela não abre o app: só envia farejadas.</div>
    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><code id="ch-val" style="font-size:14px;word-break:break-all">••••••••••••</code>
    <button class="btn" id="ch-ver">👁</button><button class="btn" id="ch-cop">Copiar chave</button><button class="btn" id="ch-nova">Gerar nova chave</button></div>
@@ -2642,7 +2647,31 @@ VIEWS.config=()=>{
   if(GAS){const dt=v=>v?new Date(v).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}):'—';
     const st=(t,cor)=>{const e=$('#us-st');if(e){e.textContent=t;e.style.color=cor||''}};
     const regra='Mínimo 10 caracteres, com 3 tipos (minúsculas, maiúsculas, números, símbolos) ou uma frase com 16 ou mais caracteres. Não pode conter o usuário.';
-    const desenhaUs=d=>{const b=$('#us-box');if(!b)return;
+    /* usuários da área do cliente: lojas marcadas e link de uso único para criar a senha */
+    const desenhaUc=d=>{const b=$('#uc-box');if(!b)return;const cs=d.usuarios.filter(x=>x.papel==='cliente');
+      const stc=(t,cor)=>{const e=$('#uc-st');if(e){e.textContent=t;e.style.color=cor||''}},erroc=e=>stc('Erro: '+(e.message||e),'#c0392b');
+      const sit=x=>!x.ativo?'<span class="tag t-bad">bloqueado</span>':x.temSenha?'<span class="tag t-ok">ativo</span>':x.conviteAte&&new Date(x.conviteAte)>new Date()?`<span class="tag t-warn">aguardando criar a senha</span><div class="lj-s">link vale até ${h(dt(x.conviteAte))}</div>`:'<span class="tag t-n">sem senha</span><div class="lj-s">gere o link de acesso</div>';
+      b.innerHTML=`${cs.length?`<table class="resp" style="font-size:13px"><tr><th>Usuário</th><th>Lojas que vê</th><th>Situação</th><th></th></tr>${cs.map(x=>`<tr><td><b>${h(x.u)}</b><div class="lj-s">${h(x.nome||'')}</div></td><td>${(x.lojas||[]).map(i=>h(lojaNome(i))).join('<br>')||'—'}</td><td>${sit(x)}</td><td><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn sm primary" data-uc-link="${h(x.u)}" data-tem="${x.temSenha?'1':''}" ${x.ativo?'':'disabled'}>${x.temSenha?'Nova senha':'Gerar link'}</button><button class="btn sm" data-uc-ed="${h(x.u)}">Editar</button><button class="btn sm" data-uc-ativo="${h(x.u)}" data-on="${x.ativo?'1':''}">${x.ativo?'Bloquear':'Desbloquear'}</button><button class="btn sm" data-uc-del="${h(x.u)}">Excluir</button></div></td></tr>`).join('')}</table>`:'<div class="hint">Nenhum cliente com acesso ainda.</div>'}
+       <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button class="btn primary" id="uc-novo">+ Acesso de cliente</button><span class="hint" id="uc-st"></span></div>`;
+      const editar=x=>{const novo=!x;x=x||{u:'',nome:'',lojas:[]};
+        modal(novo?'Novo acesso de cliente':'Acesso de '+h(x.u),`<div class="grid g2"><div><label>Usuário</label><input id="uc-u" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" value="${h(x.u)}" ${novo?'':'disabled'} placeholder="ex.: maria.moela"></div><div><label>Nome</label><input id="uc-n" autocomplete="off" maxlength="60" value="${h(x.nome||'')}" placeholder="ex.: Maria (Moela)"></div></div>
+         <label style="margin-top:12px">Lojas que este usuário vê</label><div>${lojasOp().map(l=>`<label class="chk" style="font-weight:400;margin:6px 0"><input type="checkbox" data-uc-l="${h(l.id)}" ${(x.lojas||[]).includes(l.id)?'checked':''}> ${h(lojaNome(l.id))}</label>`).join('')}</div><div class="hint" id="uc-ms"></div>`,()=>{
+          const lojas=[...document.querySelectorAll('[data-uc-l]:checked')].map(c=>c.dataset.ucL),m=$('#uc-ms');
+          if(!lojas.length){m.textContent='Marque pelo menos uma loja.';m.style.color='#c0392b';return false}
+          m.style.color='';m.textContent='Salvando...';
+          gs('acessoSalvarCliente',{u:val('uc-u'),nome:val('uc-n'),lojas,novo}).then(r=>{closeModal();desenhaUs(r);const e=$('#uc-st');if(e)e.textContent=novo?'Acesso criado ✓ Agora gere o link para o cliente criar a senha.':'Salvo ✓ Vale em até 1 minuto.'}).catch(e=>{const z=$('#uc-ms');if(z){z.textContent='Erro: '+(e.message||e);z.style.color='#c0392b'}});return false})};
+      $('#uc-novo').onclick=()=>editar();
+      b.querySelectorAll('[data-uc-ed]').forEach(k=>k.onclick=()=>editar(cs.find(x=>x.u===k.dataset.ucEd)));
+      b.querySelectorAll('[data-uc-link]').forEach(k=>k.onclick=()=>{const u=k.dataset.ucLink;
+        if(k.dataset.tem&&!confirm('Gerar um link novo para '+u+'? A senha atual deixa de valer e os aparelhos dele são desconectados.'))return;
+        k.disabled=true;stc('Gerando...');gs('acessoConvite',u).then(r=>{desenhaUs(r.dados);
+          modal('Link de acesso de '+h(u),`<p style="margin-top:0">Envie este link ao cliente. Ele cria a própria senha e entra.</p><div style="display:flex;gap:8px"><code style="flex:1;font-size:12px;word-break:break-all;background:#f1f5f9;padding:8px;border-radius:6px">${h(r.link)}</code><button type="button" class="btn sm primary" id="uc-cop">Copiar</button></div>
+           <p class="hint">Vale até ${h(dt(r.exp))} (1 hora) e funciona uma vez só. Quem tiver o link consegue criar a senha: mande só para a pessoa certa. O link não aparece de novo; se vencer, gere outro.</p><p class="hint">Usuário dele: <b>${h(u)}</b></p>`);
+          $('#uc-cop').onclick=()=>navigator.clipboard.writeText(r.link).then(()=>{$('#uc-cop').textContent='Copiado ✓'}).catch(()=>alert('Selecione o link e copie manualmente.'))}).catch(e=>{k.disabled=false;erroc(e)})});
+      b.querySelectorAll('[data-uc-ativo]').forEach(k=>k.onclick=()=>{const u=k.dataset.ucAtivo,ativo=!k.dataset.on;if(!ativo&&!confirm('Bloquear '+u+'? Os aparelhos dele são desconectados em até 1 minuto.'))return;gs('acessoSalvarUsuario',{u,ativo}).then(desenhaUs).catch(erroc)});
+      b.querySelectorAll('[data-uc-del]').forEach(k=>k.onclick=()=>{const u=k.dataset.ucDel;if(!confirm('Excluir o acesso de '+u+'? Os chamados e dados da loja não são afetados.'))return;gs('acessoExcluirUsuario',u).then(desenhaUs).catch(erroc)});
+    };
+    const desenhaUs=dd=>{desenhaUc(dd);const d={...dd,usuarios:dd.usuarios.filter(x=>x.papel!=='cliente')};const b=$('#us-box');if(!b)return;
       b.innerHTML=`${d.usuarios.length?`<table class="resp" style="font-size:13px"><tr><th>Usuário</th><th>Nome</th><th>Situação</th><th>Senha trocada em</th><th></th></tr>${d.usuarios.map(x=>`<tr><td><b>${h(x.u)}</b></td><td>${h(x.nome||'')}</td><td>${x.ativo?'<span style="color:#1e8449">ativo</span>':'<span style="color:#c0392b">bloqueado</span>'}</td><td>${h(dt(x.trocaEm))}</td><td style="white-space:nowrap"><button class="btn" data-us-senha="${h(x.u)}">Trocar senha</button> <button class="btn" data-us-ativo="${h(x.u)}" data-on="${x.ativo?'1':''}">${x.ativo?'Bloquear':'Desbloquear'}</button> <button class="btn" data-us-del="${h(x.u)}">Excluir</button></td></tr>`).join('')}</table>`:'<div class="hint">Nenhum usuário ainda. Crie o seu abaixo.</div>'}
        <div class="grid" style="margin-top:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px">
         <label>Usuário<input id="us-u" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="40" placeholder="ex.: renato"></label>
