@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.12'
+$VERSAO = '1.13'
 if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
@@ -504,11 +504,13 @@ if ($Vigia) {
     } catch { return $false }
   }
   # 5 pings em dois destinos (um por segundo); vale o destino que respondeu melhor
-  function Measure-Link {
+  # $extra: destinos de teste dos links da loja (cada um preso a um link no roteador)
+  function Measure-Link($extra = @()) {
     $al = @('8.8.8.8', '1.1.1.1'); $tm = @{}; foreach ($d in $al) { $tm[$d] = @() }
+    foreach ($d in $extra) { $tm[$d] = @() }
     for ($i = 0; $i -lt 5; $i++) {
       $t0 = Get-Date
-      $ts = foreach ($d in $al) { $k = $null; try { $k = (New-Object Net.NetworkInformation.Ping).SendPingAsync($d, 1500) } catch {}; [pscustomobject]@{ d = $d; t = $k } }
+      $ts = foreach ($d in @($al) + @($extra)) { $k = $null; try { $k = (New-Object Net.NetworkInformation.Ping).SendPingAsync($d, 1500) } catch {}; [pscustomobject]@{ d = $d; t = $k } }
       $tasks = [Threading.Tasks.Task[]]@($ts | Where-Object { $_.t } | ForEach-Object { $_.t })
       if ($tasks.Count) { try { [void][Threading.Tasks.Task]::WaitAll($tasks, 2500) } catch {} }
       foreach ($x in $ts) { if ($x.t -and $x.t.IsCompleted -and -not $x.t.IsFaulted -and $x.t.Result.Status -eq 'Success') { $tm[$x.d] += [int]$x.t.Result.RoundtripTime } }
@@ -517,10 +519,52 @@ if ($Vigia) {
     }
     $b = $al | Sort-Object @{ e = { -$tm[$_].Count } }, @{ e = { if ($tm[$_].Count) { ($tm[$_] | Measure-Object -Average).Average } else { 99999 } } } | Select-Object -First 1
     $v = @($tm[$b])
+    $script:LkMed = @{}
+    foreach ($d in $extra) { $q = @($tm[$d]); $script:LkMed[$d] = @{ ms = $(if ($q.Count) { [int][math]::Round(($q | Measure-Object -Average).Average) } else { -1 }); perda = [int](100 * (5 - $q.Count) / 5) } }
     if ($v.Count) { return [pscustomobject]@{ net = $true; ms = [int][math]::Round(($v | Measure-Object -Average).Average); max = [int]($v | Measure-Object -Maximum).Maximum; perda = [int](100 * (5 - $v.Count) / 5) } }
     # nenhum ping respondeu: confirma por outro caminho (há redes que bloqueiam ping)
     $n = Test-Internet
     return [pscustomobject]@{ net = [bool]$n; ms = -1; max = -1; perda = $(if ($n) { -1 } else { 100 }) }
+  }
+  # Por onde sai cada destino: endereço que responde no 2o e no 3o salto (o 1o é o roteador da loja).
+  function Get-Caminhos($destinos) {
+    $buf = New-Object byte[] 32; $r = @{}
+    $ts = foreach ($d in $destinos) { foreach ($s in 2, 3) { $k = $null; try { $k = (New-Object Net.NetworkInformation.Ping).SendPingAsync($d, 1200, $buf, (New-Object Net.NetworkInformation.PingOptions $s, $true)) } catch {}; [pscustomobject]@{ d = $d; s = $s; t = $k } } }
+    $tasks = [Threading.Tasks.Task[]]@($ts | Where-Object { $_.t } | ForEach-Object { $_.t })
+    if ($tasks.Count) { try { [void][Threading.Tasks.Task]::WaitAll($tasks, 3000) } catch {} }
+    foreach ($d in $destinos) {
+      $r[$d] = @{ 2 = ''; 3 = '' }
+      foreach ($x in $ts) { if ($x.d -eq $d -and $x.t -and $x.t.IsCompleted -and -not $x.t.IsFaulted -and [string]$x.t.Result.Status -in 'TtlExpired', 'TimeExceeded') { $r[$d][$x.s] = [string]$x.t.Result.Address } }
+    }
+    return $r
+  }
+  # mesmo caminho? $true/$false; $null = não deu para saber
+  function Test-MesmoCaminho($a, $b) {
+    if (-not $a -or -not $b) { return $null }
+    if ($a[2] -and $b[2]) { return ($a[2] -eq $b[2]) }
+    if ($a[3] -and $b[3]) { return ($a[3] -eq $b[3]) }
+    return $null
+  }
+  # Estado de cada link neste minuto. $script:LkCam guarda o caminho conhecido de cada link (aprendido quando são diferentes).
+  function Get-EstadoLinks($links) {
+    $cam = Get-Caminhos (@($links | ForEach-Object { $_.alvo }) + '8.8.8.8')
+    $r = foreach ($l in $links) { $m = $script:LkMed[$l.alvo]; [pscustomobject]@{ id = $l.id; alvo = $l.alvo; est = $(if ($m.perda -lt 100) { 'ok' } else { 'off' }); ms = $m.ms; perda = $m.perda; c = $cam[$l.alvo] } }
+    $r = @($r); $on = @($r | Where-Object { $_.est -eq 'ok' })
+    $junto = @{}
+    for ($i = 0; $i -lt $on.Count; $i++) { for ($j = $i + 1; $j -lt $on.Count; $j++) { if ((Test-MesmoCaminho $on[$i].c $on[$j].c) -eq $true) { $junto[$on[$i].id] = $on[$j].id; $junto[$on[$j].id] = $on[$i].id } } }
+    foreach ($x in $on) {
+      if (-not $junto[$x.id]) { if ($on.Count -ge 2 -and ($x.c[2] -or $x.c[3])) { $script:LkCam[$x.id] = $x.c }; continue }
+      # dois destinos pelo mesmo link: se dá para ver que este desviou para o link do outro, ele caiu; senão falta a rota no roteador
+      $meu = $script:LkCam[$x.id]; $doOutro = $script:LkCam[$junto[$x.id]]
+      if ($meu -and $doOutro) {
+        if ((Test-MesmoCaminho $x.c $meu) -eq $true) { continue }
+        if ((Test-MesmoCaminho $x.c $doOutro) -eq $true) { $x.est = 'off'; $x.ms = -1; $x.perda = 100; continue }
+      }
+      $x.est = 'rota'
+    }
+    $script:LkUso = ''
+    $u = @($r | Where-Object { $_.est -eq 'ok' -and (Test-MesmoCaminho $_.c $cam['8.8.8.8']) -eq $true }); if ($u.Count -eq 1) { $script:LkUso = $u[0].id }
+    return $r
   }
   function Get-MinutoUtc { [int][math]::Floor(([datetime]::UtcNow - [datetime]'1970-01-01').TotalMinutes) }
   function Get-Gateway {
@@ -576,6 +620,8 @@ if ($Vigia) {
   $am = New-Object System.Collections.ArrayList   # medições de minuto ainda não enviadas
   $ev = New-Object System.Collections.ArrayList   # mudanças de estado dos equipamentos ainda não enviadas
   $eqAc = @{}; $eqUlt = @{}; $pulsoApos = [datetime]::MinValue
+  # links de internet da loja (quando há mais de um): configuração vem do app a cada sinal
+  $links = @(); $lkAm = @{}; $lkOff = @{}; $script:LkCam = @{}; $script:LkMed = @{}; $script:LkUso = ''
   while ($true) {
     $agora = Get-Date
     $dia = $agora.ToString('yyyy-MM-dd')
@@ -584,7 +630,7 @@ if ($Vigia) {
       $script:V.dia = $dia; $script:V.mon = 0; $script:V.down = 0; $script:V.quedas = 0
     }
     if (($agora - $gwEm).TotalMinutes -ge 10 -or -not $gw) { $gw = Get-Gateway; $gwEm = $agora }
-    $lk = Measure-Link; $net = $lk.net; $min = Get-MinutoUtc
+    $lk = Measure-Link @($links | ForEach-Object { $_.alvo }); $net = $lk.net; $min = Get-MinutoUtc
     $gwMs = -1; $gwOk = $false
     if ($gw) { try { $g = (New-Object Net.NetworkInformation.Ping).Send($gw, 1500); if ($g.Status -eq 'Success') { $gwOk = $true; $gwMs = [int]$g.RoundtripTime } } catch {} }
     [void]$am.Add(@($min, $lk.ms, $lk.max, $lk.perda, $gwMs, [int]$net)); while ($am.Count -gt 1440) { $am.RemoveAt(0) }
@@ -596,7 +642,18 @@ if ($Vigia) {
     }
     while ($ev.Count -gt 1000) { $ev.RemoveAt(0) }
     $pl = [ordered]@{ net = [int]$net; ms = $lk.ms; perda = $lk.perda; gw = $gwMs; eq = @($eq | ForEach-Object { , @($_.id, $_.r, $(if ($null -eq $_.ms) { -1 } else { $_.ms })) }) }
-    $enviou = $false
+    $enviou = $false; $mudouLink = $false
+    if ($links.Count) {
+      $le = @(Get-EstadoLinks $links)
+      foreach ($x in $le) {
+        if (-not $lkAm[$x.id]) { $lkAm[$x.id] = New-Object System.Collections.ArrayList }
+        [void]$lkAm[$x.id].Add(@($min, $x.est, $x.ms, $x.perda)); while ($lkAm[$x.id].Count -gt 1440) { $lkAm[$x.id].RemoveAt(0) }
+        # link caído há 2 min, ou que voltou depois disso: manda o sinal na hora, sem esperar os 5 min
+        if ($x.est -eq 'off') { $lkOff[$x.id] = 1 + [int]$lkOff[$x.id]; if ($lkOff[$x.id] -eq 2) { $mudouLink = $true; Write-Log "link $($x.id) caiu" } }
+        else { if ([int]$lkOff[$x.id] -ge 2) { $mudouLink = $true; Write-Log "link $($x.id) voltou após $($lkOff[$x.id]) min" }; $lkOff[$x.id] = 0 }
+      }
+      $pl.lk = @($le | ForEach-Object { , @($_.id, $_.est, $_.ms, $_.perda) }); $pl.uso = $script:LkUso
+    }
     $script:V.mon++
     $forcar = $false
     if (-not $net) {
@@ -612,7 +669,7 @@ if ($Vigia) {
       $forcar = $true
     }
     Save-Vigia
-    if ($net -and ($forcar -or ($agora - $ultEnvio).TotalMinutes -ge 5)) {
+    if ($net -and ($forcar -or ($mudouLink -and $agora -ge $pulsoApos) -or ($agora - $ultEnvio).TotalMinutes -ge 5)) {
       if (($agora - $ipEm).TotalMinutes -ge 15 -or $forcar) { $n = Get-IpPublico; if ($n) { $ip = $n }; $ipEm = $agora }
       $p = [ordered]@{ v = $VERSAO; host = $env:COMPUTERNAME; ip = $ip; gw = $gw; dia = $script:V.dia; mon = $script:V.mon; down = $script:V.down; quedas = $script:V.quedas
         dias = @($script:V.dias); pend = @($script:V.pend) }
@@ -620,10 +677,15 @@ if ($Vigia) {
       $p.querAlvos = $querAlvos
       if ($eq.Count) { $p.eq = @($eq | ForEach-Object { $_.n = $eqAc[$_.id].n; $_.k = $eqAc[$_.id].k; $_ }) }
       $p.agora = Get-MinutoUtc; $p.am = $am.ToArray(); $p.ev = $ev.ToArray(); $p.pl = $pl; $enviou = $true
+      if ($links.Count) { $p.lks = @{}; foreach ($x in $links) { $p.lks[$x.id] = @(if ($lkAm[$x.id]) { $lkAm[$x.id].ToArray() }) } }
       try {
         $resp = Invoke-Api 'vigia' @(($p | ConvertTo-Json -Depth 6 -Compress))
         $script:V.dias = @(); $script:V.pend = @(); Save-Vigia
-        $am.Clear(); $ev.Clear(); $eqAc = @{}
+        $am.Clear(); $ev.Clear(); $eqAc = @{}; $lkAm = @{}
+        if ($resp -and $resp.PSObject.Properties['links']) {
+          $nv = @($resp.links | Where-Object { $_ -and $_.id -and $_.alvo })
+          if ((($nv | ForEach-Object { "$($_.id)=$($_.alvo)" }) -join ';') -ne (($links | ForEach-Object { "$($_.id)=$($_.alvo)" }) -join ';')) { $links = $nv; $lkOff = @{}; $script:LkCam = @{}; Write-Log "links monitorados: $($nv.Count)" }
+        }
         $ultEnvio = $agora; $falhasEnvio = 0
         if ($querAlvos -and $resp -and $resp.PSObject.Properties['alvos']) {
           $novo = -not $alvos.Count
