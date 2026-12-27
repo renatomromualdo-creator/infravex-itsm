@@ -124,3 +124,23 @@ footer a{color:var(--brand)}
 @media (max-width:520px){main{padding:16px 14px 30px}.topo .dentro{padding:10px 14px}.topo img{height:36px}.card{padding:13px}.num b{font-size:21px}.mon{padding:12px}.bloco{padding:12px}.cards .larga{grid-column:1/-1}}
 
 .quedas{margin-top:12px}
+
+/* abrir chamado */
+.abrir{display:flex;gap:10px 16px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:14px;font-size:14.5px}
+main .botao{border:0;border-radius:10px;background:var(--brand);color:#fff;font-weight:600;padding:10px 18px;margin-left:auto}
+main .botao:hover{background:#085bb9}
+main .botao:disabled{opacity:.6}
+.certo{background:#e2f6e8;border:1px solid #9fd9b2;color:#11632f;border-radius:10px;padding:10px 14px;margin:0 0 14px;font-size:14px}
+.novo{max-width:640px}
+.novo h2{margin:0}
+.novo label{display:block;font-weight:600;font-size:14px;margin-top:14px}
+.novo input[type=text],.novo select,.novo textarea{display:block;width:100%;margin-top:5px;padding:10px 12px;border:1px solid #c5cddd;border-radius:10px;background:#fff;font:inherit;font-size:16px;font-weight:400;color:inherit}
+.novo textarea{resize:vertical;min-height:110px}
+.novo .marca{display:flex;gap:10px;align-items:flex-start;font-weight:400}
+.novo .marca input{margin-top:4px;width:17px;height:17px;flex:none}
+.novo .aviso{color:var(--bad);min-height:21px;margin:8px 0;font-weight:600;font-size:14px}
+.novo .sub{margin-top:10px}
+.acoes{display:flex;gap:10px}
+.acoes button{margin-left:0}
+.acoes #n-can{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 16px}
+@media (max-width:520px){.abas{gap:0}.abas button{padding:10px 8px;font-size:14px;flex:1}}

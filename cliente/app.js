@@ -1,4 +1,4 @@
-/* Área do cliente Infravex: só consulta. Quem decide o que aparece é o servidor. */
+/* Área do cliente Infravex: consulta e abertura de chamados. Quem decide o que aparece e o que é aceito é o servidor. */
 'use strict';
 (() => {
 const API_URL = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec';
@@ -106,7 +106,7 @@ async function atualizar() {
   } catch (e) { if (e.message !== 'sessao') FALHA = 'Sem conexão com o servidor: mostrando a última leitura.'; }
   OCUP = false;
   // não redesenha enquanto a pessoa digita ou lê o gráfico
-  if (D && $('main') && !(document.activeElement && document.activeElement.id === 'busca') && !$('.graf svg:hover')) desenhar();
+  if (D && $('main') && !$('.novo') && !(document.activeElement && document.activeElement.id === 'busca') && !$('.graf svg:hover')) desenhar();
 }
 setInterval(atualizar, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) atualizar(); });
@@ -194,7 +194,7 @@ function anel(s) { const c = { ok: '#16803c', warn: '#d07a00', bad: '#c62828' }[
 const abertos = l => l.chamados.filter(t => t.status !== 'Resolvido');
 const mesPct = m => m && m.m ? pct(Math.max(0, 100 * (1 - m.d / m.m))) : '—';
 const SLA = { ok: ['ok', 'no prazo'], pausado: ['warn', 'prazo pausado'], estourado: ['bad', 'fora do prazo'] };
-const stCls = s => s === 'Resolvido' ? 'ok' : /^Aguardando/.test(s) ? 'warn' : s === 'Em andamento' ? 'info' : 'n';
+const stCls = s => s === 'Resolvido' ? 'ok' : s === 'Recebido' ? 'info' : /^Aguardando/.test(s) ? 'warn' : s === 'Em andamento' ? 'info' : 'n';
 
 function visaoGeral() {
   return `<div class="cab"><div><h1>Suas lojas</h1><p class="sub">Toque em uma loja para ver os detalhes.</p></div></div><div class="lojas">${D.lojas.map(l => { const e = estado(l), n = abertos(l).length;
@@ -208,9 +208,10 @@ function telaResumo(l, e) {
     <div class="card num"><span>Internet disponível</span><b>${l.vigia ? mesPct(l.vigia.mes) : '—'}</b><i>em ${comp(D.comp)}</i></div>
     <div class="card num"><span>Chamados em aberto</span><b>${ab.length}</b><i>${ab.length ? (ab.filter(t => t.sla === 'estourado').length ? plural(ab.filter(t => t.sla === 'estourado').length, 'fora do prazo', 'fora do prazo') : 'todos no prazo') : 'tudo em dia'}</i></div></div>
    ${e.s ? `<p class="erro">${h(e.s)}</p>` : ''}
+   <div class="abrir"><span>${l.visitas.proximas.length ? 'Próxima visita: <b>' + h(quandoV(l.visitas.proximas[0])) + '</b> (' + h(l.visitas.proximas[0].tipo.toLowerCase()) + ')' : ''}</span><button type="button" class="botao" data-novo>+ Abrir chamado</button></div>
    <div class="duas"><section class="card"><h2>O que está pesando na saúde</h2>${l.saude.motivos.length ? `<ul class="motivos">${l.saude.motivos.map(m => `<li>${h(m)}</li>`).join('')}</ul>` : '<p class="sub">Nada a observar neste mês.</p>'}</section>
    <section class="card"><h2>Equipamentos</h2>${eq.length ? (e.vivo ? `<p class="sub">${on} de ${eq.length} online${off ? `, ${off} offline` : ''}.</p>${off ? `<ul class="motivos">${eq.filter(x => x.k === 'off').map(x => `<li>${h(x.a.nome)}</li>`).join('')}</ul>` : ''}` : '<p class="sub">Sem leitura neste momento.</p>') : '<p class="sub">Nenhum equipamento monitorado.</p>'}</section>
-   <section class="card"><h2>Chamados em aberto</h2>${ab.length ? `<ul class="mini">${ab.slice(0, 5).map(t => `<li><span>#${h(t.num)} ${h(t.titulo)}</span><span>${h(t.status)}</span></li>`).join('')}</ul>` : '<p class="sub">Nenhum chamado em aberto.</p>'}</section>
+   <section class="card"><h2>Chamados em aberto</h2>${ab.length ? `<ul class="mini">${ab.slice(0, 5).map(t => `<li><span>${t.num ? '#' + h(t.num) + ' ' : ''}${h(t.titulo)}</span><span>${h(t.status)}</span></li>`).join('')}</ul>` : '<p class="sub">Nenhum chamado em aberto.</p>'}</section>
    <section class="card"><h2>Últimas quedas de internet</h2>${q.length ? `<ul class="mini">${q.map(x => `<li><span>${dt(x.ini)}${x.link ? ' • ' + h(x.link) : ''}</span><span>${dur(x.min)}</span></li>`).join('')}</ul>` : `<p class="sub">${l.vigia ? 'Nenhuma queda registrada nos últimos 90 dias.' : 'Sem monitoramento nesta loja.'}</p>`}</section></div>`;
 }
 function telaMonitor(l, e) {
@@ -231,15 +232,64 @@ function listaChamados(l) {
   const b = BUSCA.toLowerCase();
   const v = l.chamados.filter(t => (FILT === 'todos' || (FILT === 'abertos') === (t.status !== 'Resolvido')) && (!b || (t.num + ' ' + t.titulo + ' ' + t.categoria).toLowerCase().includes(b)));
   if (!v.length) return `<div class="card vazio">${b ? 'Nenhum chamado encontrado.' : FILT === 'abertos' ? 'Nenhum chamado em aberto.' : 'Nenhum chamado neste filtro.'}</div>`;
-  return v.map(t => `<article class="ch"><div class="l1"><b>#${h(t.num)} ${h(t.titulo)}</b><span class="tag g-${stCls(t.status)}">${h(t.status)}</span><span class="tag g-${SLA[t.sla][0]}">${SLA[t.sla][1]}</span></div>
+  return v.map(t => `<article class="ch"><div class="l1"><b>${t.num ? '#' + h(t.num) + ' ' : ''}${h(t.titulo)}</b><span class="tag g-${stCls(t.status)}">${h(t.status)}</span><span class="tag g-${SLA[t.sla][0]}">${SLA[t.sla][1]}</span></div>
     <div class="l2">${h(t.natureza)} • ${h(t.categoria)} • prioridade ${h(t.prioridade.toLowerCase())} • ${t.tipo === 'Visita' ? 'visita na loja' : 'atendimento remoto'}</div>
     <div class="l2">Aberto em ${dt(t.abertura)}${t.resolucao ? ' • resolvido em ' + dt(t.resolucao) : ''}</div>
     ${t.descricao || t.solucao ? `<dl>${t.descricao ? `<dt>Descrição</dt><dd>${h(t.descricao)}</dd>` : ''}${t.solucao ? `<dt>Solução</dt><dd>${h(t.solucao)}</dd>` : ''}</dl>` : ''}</article>`).join('');
 }
-const telaChamados = l => `<div class="filtros">${[['abertos', 'Em aberto'], ['resolvidos', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${k === FILT}">${t}</button>`).join('')}<input id="busca" type="search" placeholder="Buscar por número ou assunto" aria-label="Buscar chamado" value="${h(BUSCA)}"></div><div id="lista">${listaChamados(l)}</div><p class="sub">Mostra os chamados em aberto e os dos últimos 12 meses.</p>`;
+const telaChamados = l => NOVO ? telaNovo(l) : `<div class="abrir"><button type="button" class="botao" data-novo>+ Abrir chamado</button></div>${ENVIADO ? '<p class="certo" role="status">Chamado enviado. A Infravex já foi avisada e o número aparece aqui em breve.</p>' : ''}<div class="filtros">${[['abertos', 'Em aberto'], ['resolvidos', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${k === FILT}">${t}</button>`).join('')}<input id="busca" type="search" placeholder="Buscar por número ou assunto" aria-label="Buscar chamado" value="${h(BUSCA)}"></div><div id="lista">${listaChamados(l)}</div><p class="sub">Mostra os chamados em aberto e os dos últimos 12 meses.</p>`;
 
-function desenhar() {
-  const y = window.scrollY, l = D.lojas.find(x => x.id === LOJA), varias = D.lojas.length > 1;
+/* ---------- abrir chamado ---------- */
+const CATS = ['Rede / Internet', 'Wi-Fi', 'Equipamentos', 'Impressoras', 'Sistema / PDV', 'Usuários / Acessos', 'Backup', 'Firewall / Segurança', 'Outros'];
+let NOVO = null, ENVIADO = false; // rascunho fica na memória: não se perde se a sessão vencer
+const novoRef = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+function abrirNovo() { ABA = 'chamados'; ENVIADO = false; NOVO = NOVO || { ref: novoRef(), titulo: '', categoria: '', texto: '', contato: '', parada: false }; desenhar(); window.scrollTo(0, 0); const t = $('#n-tit'); if (t) t.focus(); }
+function telaNovo(l) {
+  const n = NOVO;
+  return `<form class="card novo" novalidate><h2>Abrir chamado</h2><p class="sub">${h(nomeLoja(l))}</p>
+    <label>Assunto<input type="text" id="n-tit" maxlength="100" value="${h(n.titulo)}" placeholder="Ex.: impressora da cozinha não imprime"></label>
+    <label>Tipo de problema<select id="n-cat"><option value="">Escolha</option>${CATS.map(c => `<option ${c === n.categoria ? 'selected' : ''}>${h(c)}</option>`).join('')}</select></label>
+    <label>O que está acontecendo?<textarea id="n-tex" maxlength="2000" rows="5" placeholder="Desde quando, em qual equipamento e se aparece alguma mensagem">${h(n.texto)}</textarea></label>
+    <label>Com quem falar na loja (opcional)<input type="text" id="n-con" maxlength="80" value="${h(n.contato)}" placeholder="Nome e telefone"></label>
+    <label class="marca"><input type="checkbox" id="n-par" ${n.parada ? 'checked' : ''}> <span><b>A loja está parada</b><br>Marque só se não dá para vender ou atender.</span></label>
+    <p class="sub">Não escreva senhas aqui.</p><p class="aviso" role="alert"></p>
+    <div class="acoes"><button type="submit" class="botao">Enviar chamado</button><button type="button" id="n-can">Cancelar</button></div></form>`;
+}
+function ligarNovo(l) {
+  const f = $('.novo'); if (!f) return;
+  const av = $('.novo .aviso'), b = $('.novo .botao');
+  f.oninput = () => { NOVO.titulo = $('#n-tit').value; NOVO.categoria = $('#n-cat').value; NOVO.texto = $('#n-tex').value; NOVO.contato = $('#n-con').value; NOVO.parada = $('#n-par').checked; };
+  $('#n-can').onclick = () => { if ((NOVO.titulo || NOVO.texto) && !confirm('Descartar este chamado?')) return; NOVO = null; desenhar(); };
+  f.onsubmit = async ev => {
+    ev.preventDefault(); f.oninput();
+    const n = NOVO;
+    if (n.titulo.trim().length < 4) { av.textContent = 'Escreva o assunto do chamado.'; $('#n-tit').focus(); return; }
+    if (!n.categoria) { av.textContent = 'Escolha o tipo de problema.'; $('#n-cat').focus(); return; }
+    if (n.texto.trim().length < 5) { av.textContent = 'Conte o que está acontecendo.'; $('#n-tex').focus(); return; }
+    b.disabled = true; b.textContent = 'Enviando…'; av.textContent = '';
+    try {
+      await pedir('abrirChamado', { ref: n.ref, loja: l.id, titulo: n.titulo, categoria: n.categoria, texto: n.texto, contato: n.contato, parada: n.parada });
+      NOVO = null; ENVIADO = true; FILT = 'abertos'; BUSCA = '';
+      try { await carregar(); } catch (e) { if (e.message === 'sessao') return; }
+      desenhar(); window.scrollTo(0, 0); return;
+    } catch (e) {
+      if (e.message === 'sessao') return;
+      av.textContent = /^msg:/.test(e.message) ? e.message.slice(4) : e.message === 'limite' ? 'Muitos pedidos seguidos. Aguarde um minuto e tente de novo.' : 'Não foi possível enviar agora. Tente de novo: o chamado não será duplicado.';
+    }
+    b.disabled = false; b.textContent = 'Enviar chamado';
+  };
+}
+
+/* ---------- visitas ---------- */
+const diaV = s => { const d = new Date(s + 'T12:00'); return ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][d.getDay()] + ', ' + p2(d.getDate()) + '/' + p2(d.getMonth() + 1) + '/' + d.getFullYear(); };
+const quandoV = v => diaV(v.data) + (v.hora ? ' às ' + v.hora : '');
+function telaVisitas(l) {
+  const p = l.visitas.proximas, f = l.visitas.feitas;
+  return `<div class="duas"><section class="card"><h2>Próximas visitas</h2>${p.length ? `<ul class="mini">${p.map(v => `<li><span><b>${h(quandoV(v))}</b></span><span>${h(v.tipo)}</span></li>`).join('')}</ul>` : '<p class="sub">Nenhuma visita agendada no momento.</p>'}</section>
+    <section class="card"><h2>Visitas realizadas</h2>${f.length ? `<ul class="mini">${f.map(v => `<li><span><b>${v.data ? h(diaV(v.data)) : 'Mês de ' + h(comp(v.comp))}</b>${v.itens.map(i => `<br>${h(i)}`).join('')}</span><span>${h(v.tipo)}</span></li>`).join('')}</ul>` : '<p class="sub">Nenhuma visita registrada nos últimos 12 meses.</p>'}</section></div>`;
+}
+
+function desenhar() {  const y = window.scrollY, l = D.lojas.find(x => x.id === LOJA), varias = D.lojas.length > 1;
   const tel = String(D.contato.telefone || '').replace(/\D/g, ''), em = D.contato.email;
   let corpo;
   if (!D.lojas.length) corpo = '<div class="card vazio">Nenhuma loja liberada para este usuário. Fale com a Infravex.</div>';
@@ -247,16 +297,18 @@ function desenhar() {
   else {
     const e = estado(l);
     corpo = `<div class="cab"><div><h1>${h(nomeLoja(l))}</h1><p class="sub">Infraestrutura acompanhada pela Infravex</p></div>${varias ? `<select id="sel" aria-label="Loja"><option value="">Todas as lojas</option>${D.lojas.map(x => `<option value="${h(x.id)}" ${x.id === LOJA ? 'selected' : ''}>${h(nomeLoja(x))}</option>`).join('')}</select>` : ''}</div>
-     <div class="abas" role="tablist">${[['resumo', 'Resumo'], ['monitor', 'Monitoramento'], ['chamados', 'Chamados']].map(([k, t]) => `<button type="button" role="tab" data-aba="${k}" aria-selected="${k === ABA}">${t}</button>`).join('')}</div>
-     ${ABA === 'monitor' ? telaMonitor(l, e) : ABA === 'chamados' ? telaChamados(l) : telaResumo(l, e)}`;
+     <div class="abas" role="tablist">${[['resumo', 'Resumo'], ['monitor', 'Monitoramento'], ['chamados', 'Chamados'], ['visitas', 'Visitas']].map(([k, t]) => `<button type="button" role="tab" data-aba="${k}" aria-selected="${k === ABA}">${t}</button>`).join('')}</div>
+     ${ABA === 'monitor' ? telaMonitor(l, e) : ABA === 'chamados' ? telaChamados(l) : ABA === 'visitas' ? telaVisitas(l) : telaResumo(l, e)}`;
   }
   raiz.innerHTML = `<header class="topo"><div class="dentro">${LOGO}<span class="quem">${h(D.nome)}</span><button type="button" id="sair">Sair</button></div></header>
    <main>${FALHA ? `<p class="erro" role="status">${h(FALHA)}</p>` : ''}${corpo}</main>
    <footer>${tel || em ? 'Precisa de ajuda? ' : ''}${tel.length >= 10 ? `<a href="https://wa.me/55${tel}" target="_blank" rel="noopener noreferrer">Fale com a Infravex no WhatsApp</a>` : ''}${tel.length >= 10 && em ? ' ou ' : ''}${em ? `<a href="mailto:${h(em)}">${h(em)}</a>` : ''}</footer>`;
-  $('#sair').onclick = () => { enviar({ sess: sessao(), fn: 'sair', args: [] }).catch(() => {}); sairLocal(); D = null; LOJA = ''; ABA = 'resumo'; telaLogin(); };
+  $('#sair').onclick = () => { enviar({ sess: sessao(), fn: 'sair', args: [] }).catch(() => {}); sairLocal(); D = null; LOJA = ''; ABA = 'resumo'; NOVO = null; ENVIADO = false; telaLogin(); };
   $$('[data-loja]').forEach(b => b.onclick = () => { LOJA = b.dataset.loja; ABA = 'resumo'; desenhar(); window.scrollTo(0, 0); });
   if ($('#sel')) $('#sel').onchange = e => { LOJA = e.target.value; desenhar(); window.scrollTo(0, 0); };
-  $$('[data-aba]').forEach(b => b.onclick = () => { ABA = b.dataset.aba; desenhar(); });
+  $$('[data-aba]').forEach(b => b.onclick = () => { ABA = b.dataset.aba; ENVIADO = false; desenhar(); });
+  $$('[data-novo]').forEach(b => b.onclick = abrirNovo);
+  if (l) ligarNovo(l);
   $$('[data-per]').forEach(b => b.onclick = () => { PER = b.dataset.per; desenhar(); });
   $$('[data-f]').forEach(b => b.onclick = () => { FILT = b.dataset.f; desenhar(); });
   if ($('#busca')) $('#busca').oninput = e => { BUSCA = e.target.value; $('#lista').innerHTML = listaChamados(l); };
