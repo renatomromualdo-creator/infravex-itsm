@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.11'
+$VERSAO = '1.12'
 if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
 $API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
@@ -128,7 +128,7 @@ function Invoke-Api($fn, [object[]]$fnArgs = @()) {
   for ($n = 1; ; $n++) {
     try {
       $r = Invoke-WebRequest -Uri $API -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
-        -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90
+        -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec $(if ($fn -eq 'pulso') { 20 } else { 90 })
       break
     } catch {
       if ($n -ge $tentativas) { throw }
@@ -488,7 +488,8 @@ function Invoke-Analise($r, $ctxAtivos) {
 }
 
 # ================= vigia de link (modo servidor, roda sempre) =================
-# Testa a internet a cada minuto, anota as quedas e manda um sinal de vida ao app a cada 5 min.
+# A cada minuto mede a internet (latência e perda), o roteador e os equipamentos, e manda um "pulso" ao app.
+# A cada 5 min manda o sinal completo (histórico de minuto, quedas e resumo dos equipamentos).
 if ($Vigia) {
   $mtx = New-Object Threading.Mutex($false, 'Global\InfravexFarejadorVigia')
   try { if (-not $mtx.WaitOne(0)) { exit 0 } } catch [Threading.AbandonedMutexException] {}
@@ -502,6 +503,26 @@ if ($Vigia) {
       $ok = $ar.AsyncWaitHandle.WaitOne(2500) -and $c.Connected; $c.Close(); return $ok
     } catch { return $false }
   }
+  # 5 pings em dois destinos (um por segundo); vale o destino que respondeu melhor
+  function Measure-Link {
+    $al = @('8.8.8.8', '1.1.1.1'); $tm = @{}; foreach ($d in $al) { $tm[$d] = @() }
+    for ($i = 0; $i -lt 5; $i++) {
+      $t0 = Get-Date
+      $ts = foreach ($d in $al) { $k = $null; try { $k = (New-Object Net.NetworkInformation.Ping).SendPingAsync($d, 1500) } catch {}; [pscustomobject]@{ d = $d; t = $k } }
+      $tasks = [Threading.Tasks.Task[]]@($ts | Where-Object { $_.t } | ForEach-Object { $_.t })
+      if ($tasks.Count) { try { [void][Threading.Tasks.Task]::WaitAll($tasks, 2500) } catch {} }
+      foreach ($x in $ts) { if ($x.t -and $x.t.IsCompleted -and -not $x.t.IsFaulted -and $x.t.Result.Status -eq 'Success') { $tm[$x.d] += [int]$x.t.Result.RoundtripTime } }
+      $falta = 1000 - ((Get-Date) - $t0).TotalMilliseconds
+      if ($i -lt 4 -and $falta -gt 20) { Start-Sleep -Milliseconds ([int]$falta) }
+    }
+    $b = $al | Sort-Object @{ e = { -$tm[$_].Count } }, @{ e = { if ($tm[$_].Count) { ($tm[$_] | Measure-Object -Average).Average } else { 99999 } } } | Select-Object -First 1
+    $v = @($tm[$b])
+    if ($v.Count) { return [pscustomobject]@{ net = $true; ms = [int][math]::Round(($v | Measure-Object -Average).Average); max = [int]($v | Measure-Object -Maximum).Maximum; perda = [int](100 * (5 - $v.Count) / 5) } }
+    # nenhum ping respondeu: confirma por outro caminho (há redes que bloqueiam ping)
+    $n = Test-Internet
+    return [pscustomobject]@{ net = [bool]$n; ms = -1; max = -1; perda = $(if ($n) { -1 } else { 100 }) }
+  }
+  function Get-MinutoUtc { [int][math]::Floor(([datetime]::UtcNow - [datetime]'1970-01-01').TotalMinutes) }
   function Get-Gateway {
     try { return (Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction Stop | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | Select-Object -First 1).NextHop } catch { return '' }
   }
@@ -513,12 +534,17 @@ if ($Vigia) {
     }
     $tasks = [Threading.Tasks.Task[]]@($ts | Where-Object { $_.t } | ForEach-Object { $_.t })
     if ($tasks.Count) { try { [void][Threading.Tasks.Task]::WaitAll($tasks, 8000) } catch {} }
+    # 2a chance, também em paralelo, para quem não respondeu
+    $ts2 = @{}
+    foreach ($x in $ts) { if ($x.t -and -not $x.t.IsFaulted -and -not ($x.t.IsCompleted -and $x.t.Result.Status -eq 'Success')) { try { $ts2[[string]$x.a.id] = (New-Object Net.NetworkInformation.Ping).SendPingAsync([string]$x.a.alvo, 1500) } catch {} } }
+    if ($ts2.Count) { try { [void][Threading.Tasks.Task]::WaitAll([Threading.Tasks.Task[]]@($ts2.Values), 6000) } catch {} }
     foreach ($x in $ts) {
       $r = 'off'; $ms = $null; $ipv = ''
       if (-not $x.t -or $x.t.IsFaulted) { $r = if ([string]$x.a.alvo -match '^\d{1,3}(\.\d{1,3}){3}$') { 'off' } else { 'nome' } }
       elseif ($x.t.IsCompleted -and $x.t.Result.Status -eq 'Success') { $r = 'ok'; $ms = [int]$x.t.Result.RoundtripTime; $ipv = [string]$x.t.Result.Address }
       if ($r -eq 'off') {
-        try { $y = (New-Object Net.NetworkInformation.Ping).Send([string]$x.a.alvo, 1500); if ($y.Status -eq 'Success') { $r = 'ok'; $ms = [int]$y.RoundtripTime; $ipv = [string]$y.Address } } catch {}
+        $k = $ts2[[string]$x.a.id]
+        if ($k -and $k.IsCompleted -and -not $k.IsFaulted -and $k.Result.Status -eq 'Success') { $r = 'ok'; $ms = [int]$k.Result.RoundtripTime; $ipv = [string]$k.Result.Address }
       }
       if ($ipv -notmatch '^\d{1,3}(\.\d{1,3}){3}$') { $ipv = '' }
       [ordered]@{ id = [string]$x.a.id; r = $r; ms = $ms; ip = $ipv }
@@ -547,6 +573,9 @@ if ($Vigia) {
   $gw = Get-Gateway; $gwEm = Get-Date
   $ultEnvio = [datetime]::MinValue; $ip = ''; $ipEm = [datetime]::MinValue; $falhasEnvio = 0
   $alvos = @(); $alvosEm = [datetime]::MinValue; $updEm = [datetime]::MinValue
+  $am = New-Object System.Collections.ArrayList   # medições de minuto ainda não enviadas
+  $ev = New-Object System.Collections.ArrayList   # mudanças de estado dos equipamentos ainda não enviadas
+  $eqAc = @{}; $eqUlt = @{}; $pulsoApos = [datetime]::MinValue
   while ($true) {
     $agora = Get-Date
     $dia = $agora.ToString('yyyy-MM-dd')
@@ -555,8 +584,19 @@ if ($Vigia) {
       $script:V.dia = $dia; $script:V.mon = 0; $script:V.down = 0; $script:V.quedas = 0
     }
     if (($agora - $gwEm).TotalMinutes -ge 10 -or -not $gw) { $gw = Get-Gateway; $gwEm = $agora }
-    $net = Test-Internet
-    $gwOk = if ($gw) { Test-Alvo $gw } else { $false }
+    $lk = Measure-Link; $net = $lk.net; $min = Get-MinutoUtc
+    $gwMs = -1; $gwOk = $false
+    if ($gw) { try { $g = (New-Object Net.NetworkInformation.Ping).Send($gw, 1500); if ($g.Status -eq 'Success') { $gwOk = $true; $gwMs = [int]$g.RoundtripTime } } catch {} }
+    [void]$am.Add(@($min, $lk.ms, $lk.max, $lk.perda, $gwMs, [int]$net)); while ($am.Count -gt 1440) { $am.RemoveAt(0) }
+    $eq = @(); if ($alvos.Count) { $eq = @(Test-Equipamentos $alvos) }
+    foreach ($x in $eq) {
+      if (-not $eqAc[$x.id]) { $eqAc[$x.id] = @{ n = 0; k = 0 } }
+      $eqAc[$x.id].n++; if ($x.r -eq 'ok') { $eqAc[$x.id].k++ }
+      if ($eqUlt[$x.id] -ne $x.r) { $eqUlt[$x.id] = $x.r; [void]$ev.Add(@($min, $x.id, $x.r)) }
+    }
+    while ($ev.Count -gt 1000) { $ev.RemoveAt(0) }
+    $pl = [ordered]@{ net = [int]$net; ms = $lk.ms; perda = $lk.perda; gw = $gwMs; eq = @($eq | ForEach-Object { , @($_.id, $_.r, $(if ($null -eq $_.ms) { -1 } else { $_.ms })) }) }
+    $enviou = $false
     $script:V.mon++
     $forcar = $false
     if (-not $net) {
@@ -578,10 +618,12 @@ if ($Vigia) {
         dias = @($script:V.dias); pend = @($script:V.pend) }
       $querAlvos = (($agora - $alvosEm).TotalMinutes -ge 30)
       $p.querAlvos = $querAlvos
-      if ($alvos.Count) { $p.eq = @(Test-Equipamentos $alvos) }
+      if ($eq.Count) { $p.eq = @($eq | ForEach-Object { $_.n = $eqAc[$_.id].n; $_.k = $eqAc[$_.id].k; $_ }) }
+      $p.agora = Get-MinutoUtc; $p.am = $am.ToArray(); $p.ev = $ev.ToArray(); $p.pl = $pl; $enviou = $true
       try {
         $resp = Invoke-Api 'vigia' @(($p | ConvertTo-Json -Depth 6 -Compress))
         $script:V.dias = @(); $script:V.pend = @(); Save-Vigia
+        $am.Clear(); $ev.Clear(); $eqAc = @{}
         $ultEnvio = $agora; $falhasEnvio = 0
         if ($querAlvos -and $resp -and $resp.PSObject.Properties['alvos']) {
           $novo = -not $alvos.Count
@@ -609,8 +651,13 @@ if ($Vigia) {
       } catch {
         $falhasEnvio++
         if ($falhasEnvio -le 3 -or $falhasEnvio % 60 -eq 0) { Write-Log "ERRO envio: $($_.Exception.Message)" }
-        if ($_.Exception.Message -like 'Chave do servidor recusada*') { $ultEnvio = $agora.AddMinutes(55) }
+        if ($_.Exception.Message -like 'Chave do servidor recusada*') { $ultEnvio = $agora.AddMinutes(55); $pulsoApos = $agora.AddMinutes(60) }
       }
+    }
+    # pulso: estado deste minuto (nos minutos sem sinal completo). Se falhar, não faz mal: o histórico vai no próximo sinal.
+    if ($net -and -not $enviou -and $agora -ge $pulsoApos) {
+      try { [void](Invoke-Api 'pulso' @(($pl | ConvertTo-Json -Depth 5 -Compress))) }
+      catch { $pulsoApos = $agora.AddMinutes($(if ($_.Exception.Message -like 'Chave do servidor recusada*') { 60 } else { 2 })) }
     }
     $resto = 60 - ((Get-Date) - $agora).TotalSeconds
     if ($resto -gt 1) { Start-Sleep -Seconds ([int]$resto) }
