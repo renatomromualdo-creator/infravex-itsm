@@ -1591,7 +1591,7 @@ function carregarLibsPdf(){
   if(window.html2canvas&&window.jspdf)return Promise.resolve();
   if(_libsPdf)return _libsPdf;
   const js=(src,sri)=>new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.integrity=sri;s.crossOrigin='anonymous';s.referrerPolicy='no-referrer';s.onload=res;s.onerror=()=>rej(new Error('não foi possível carregar o gerador de PDF (sem internet?)'));document.head.appendChild(s)});
-  _libsPdf=Promise.all([js('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H'),js('https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js','sha384-JcnsjUPPylna1s1fvi1u12X5qjY5OL56iySh75FdtrwhO/SWXgMjoVqcKyIIWOLk')]).catch(e=>{_libsPdf=null;throw e});
+  _libsPdf=Promise.all([js('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js','sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H'),js('https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js','sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3')]).catch(e=>{_libsPdf=null;throw e});
   return _libsPdf;
 }
 /* Gera um PDF A4 a partir do HTML de um relatório e devolve em base64.
