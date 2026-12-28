@@ -277,6 +277,7 @@ function ligarNovo(l) {
       let falta = '';
       while (n.fotos.length) { b.textContent = 'Enviando fotos…';
         try { await pedir('enviarMensagem', { ref: n.fotos[0].ref, t: ab.id, texto: '', foto: n.fotos[0].b }); n.fotos.shift(); } catch (e) { if (e.message === 'sessao') return; falta = erroTxt(e, 'Não foi possível enviar todas as fotos.'); break; } }
+      pedir('avisar').catch(() => {}); // alerta para a Infravex, sem fazer o cliente esperar
       NOVO = null; ENVIADO = falta || true; FILT = 'abertos'; BUSCA = '';
       try { await carregar(); } catch (e) { if (e.message === 'sessao') return; }
       desenhar(); window.scrollTo(0, 0); return;
@@ -367,6 +368,7 @@ function ligarConversa(l) {
         if (ft) { FOTOS.set(r.id, Promise.resolve(ft.u)); c.fotos.shift(); }
         if (CONV === c && f.isConnected) { $('#cv-tx').value = ''; pinta(); pintarMsgs(t); }
       } while (c.fotos.length);
+      pedir('avisar').catch(() => {}); // alerta para a Infravex, sem fazer o cliente esperar
     } catch (e) { if (e.message === 'sessao') return; av.textContent = erroTxt(e, 'Não foi possível enviar agora. Tente de novo: a mensagem não será duplicada.'); }
     b.disabled = false; b.textContent = 'Enviar';
   };
