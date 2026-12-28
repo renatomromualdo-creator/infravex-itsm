@@ -77,6 +77,12 @@ tr:last-child td{border-bottom:0}
 .cv-f{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.cv-f span{position:relative}.cv-f img{height:64px;border-radius:8px;display:block}.cv-f button{position:absolute;top:2px;right:2px;padding:1px 6px}
 .cv textarea{min-height:58px;margin-top:10px;background:#fff}
 .cv-b{display:flex;gap:10px;align-items:center;margin-top:8px}
+body:has(.ck-b) .fab{display:none}.card.ck-g{margin-top:14px;padding:0;overflow:hidden}.ck-g>header{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line);background:#f8fafc}.ck-g>header b{flex:1}
+.ck-i{padding:12px 14px;border-bottom:1px solid var(--line)}.ck-i:last-child{border-bottom:0}.ck-t{font-weight:600;margin-bottom:8px;overflow-wrap:anywhere}
+.ck-s{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;max-width:460px}.ck-s button{border:1px solid var(--line);background:#fff;border-radius:10px;min-height:44px;padding:6px 2px;font-size:14px;font-weight:600;color:#334155;cursor:pointer}
+.ck-s button[aria-pressed=true]{color:#fff;border-color:transparent}.ck-s .ok[aria-pressed=true]{background:#15803d}.ck-s .at[aria-pressed=true]{background:#b45309}.ck-s .cr[aria-pressed=true]{background:#b91c1c}.ck-s .na[aria-pressed=true]{background:#475569}
+.ck-x{margin-top:10px}.ck-x textarea{min-height:56px;font-size:16px}.ck-x .cv-f img{height:72px;cursor:zoom-in}.ck-l{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:8px}.ck-l .btn{min-height:38px;display:inline-flex;align-items:center}
+.ck-b{position:sticky;bottom:0;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-top:16px;display:flex;gap:10px;align-items:center;box-shadow:0 -6px 18px rgba(15,23,42,.08);z-index:5}.ck-b .btn{min-height:44px}.ck-p{flex:1;font-weight:600}
 .foto-g{position:fixed;inset:0;background:rgba(5,9,25,.92);z-index:200;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
 .foto-g img{max-width:100%;max-height:calc(100vh - 90px);object-fit:contain}
 
@@ -605,14 +611,14 @@ function save(auto){
 async function push(){
   pending=null;
   if(saving){pending=setTimeout(push,500);return}
-  saving=true;dirty=false;const man=manual,indo=MSGP.slice();manual=false;
+  saving=true;dirty=false;const man=manual,indo=MSGP.slice(),ckI=ckDentro();manual=false;
   try{
     const r=await gs('salvar',JSON.stringify(S),VER);
     if(r.conflito){
       S=JSON.parse(r.dados);VER=S._ver||0;if(convRepor())dirty=true;cache();if(man||PED_TELAS.includes(VIEW))rerender();setSync('Atualizado','ok');
       if(man)alert('Os dados foram alterados em outro aparelho. A tela foi atualizada com a versão mais recente. Confira e refaça a última alteração, se necessário.');
     }else{
-      VER=r.ver;S._ver=VER;cache();setSync('Salvo no Drive','ok');
+      VER=r.ver;S._ver=VER;cache();setSync('Salvo no Drive','ok');ckConfirma(ckI);
       if(indo.length){MSGP=MSGP.filter(x=>!indo.includes(x));if(window._convAberta&&document.querySelector('#cv-l'))window._convAberta()}
       clearTimeout(window._mir);window._mir=setTimeout(()=>gs('espelharPlanilha').catch(()=>{}),5000);
     }
@@ -636,6 +642,7 @@ async function boot(){
   COMP=compPadrao();
   rerender();
   setTimeout(pedidosTrazer,1500);
+  ckCarregar().then(()=>{if(!CKD.length)return;if((VIEW==='agenda'||VIEW==='dashboard')&&!$('#modal-root').innerHTML)VIEWS[VIEW]();ckSync()});
 }
 /* Mês padrão: fica no mês anterior até ele ser encerrado
    (todas as lojas com fechamento salvo); depois, mês atual. */
@@ -778,7 +785,7 @@ VIEWS.dashboard=()=>{
   $('#main').innerHTML=`
   <div class="dash-hd"><div class="pg-hd" style="margin:0"><div><div class="eyebrow">Dashboard • ${h(compLongo(COMP))}</div><h1 class="page">${saudacao()}, ${h(S.config.usuario||'Renato')} 👋</h1><p class="sub">${h(hojeLongo())} • ${rows.length} loja${rows.length===1?'':'s'} acompanhada${rows.length===1?'':'s'}</p></div><div class="spacer"></div>
     <label class="comp-pill" style="margin:0">Competência ${compSelect()}</label><button class="btn primary" onclick="editChamado()">+ Novo chamado</button></div>
-    <div class="chips" id="dash-chips">${convChamados().length===1?`<a class="chip c-r" onclick="editChamado('${convChamados()[0].id}')">Mensagem de cliente no chamado #${convChamados()[0].num}</a>`:convChamados().length?`<a class="chip c-r" data-go="chamados">${convChamados().length} chamados com mensagem de cliente</a>`:''}${pedNovos().length?`<a class="chip c-r" data-go="chamados">${pedNovos().length} chamado${pedNovos().length===1?'':'s'} de cliente para atender</a>`:''}${foraSla.length?`<a class="chip c-r" data-go="chamados">${foraSla.length} chamado${foraSla.length===1?'':'s'} fora do SLA</a>`:''}${semFech.length?`<a class="chip c-y" data-go="fechamento">${semFech.length} fechamento${semFech.length===1?'':'s'} pendente${semFech.length===1?'':'s'}</a>`:''}<span id="chip-fj"></span>${!foraSla.length&&!semFech.length&&!pedNovos().length&&!convChamados().length?'<span class="chip c-g" id="chip-ok">Tudo em dia</span>':''}</div></div>
+    <div class="chips" id="dash-chips">${CKD.filter(d=>!d.fim&&loja(d.lojaId)).map(d=>`<a class="chip c-y" data-ckd="${h(d.id)}">Checklist em andamento: ${h(lojaNome(d.lojaId))}</a>`).join('')}${(S.agenda||[]).filter(v=>v.status==='Agendada'&&v.tipo==='Preventiva'&&v.data===agHoje()&&loja(v.lojaId)&&!ehTeste(loja(v.lojaId))&&!CKD.some(d=>d.visita===v.id)).map(v=>`<a class="chip c-y" data-ckv="${h(v.id)}">Preventiva hoje${v.hora?' às '+h(v.hora):''}: ${h(lojaNome(v.lojaId))}</a>`).join('')}${convChamados().length===1?`<a class="chip c-r" onclick="editChamado('${convChamados()[0].id}')">Mensagem de cliente no chamado #${convChamados()[0].num}</a>`:convChamados().length?`<a class="chip c-r" data-go="chamados">${convChamados().length} chamados com mensagem de cliente</a>`:''}${pedNovos().length?`<a class="chip c-r" data-go="chamados">${pedNovos().length} chamado${pedNovos().length===1?'':'s'} de cliente para atender</a>`:''}${foraSla.length?`<a class="chip c-r" data-go="chamados">${foraSla.length} chamado${foraSla.length===1?'':'s'} fora do SLA</a>`:''}${semFech.length?`<a class="chip c-y" data-go="fechamento">${semFech.length} fechamento${semFech.length===1?'':'s'} pendente${semFech.length===1?'':'s'}</a>`:''}<span id="chip-fj"></span>${!foraSla.length&&!semFech.length&&!pedNovos().length&&!convChamados().length?'<span class="chip c-g" id="chip-ok">Tudo em dia</span>':''}</div></div>
   <div class="grid g5">
     ${kpi(rows.length,'Lojas atendidas',S.clientes.filter(c=>!c.parceiro&&!c.teste).length+' cliente(s)','loja')}
     ${kpi(tot('abertos'),'Atendimentos',tot('resolvidos')+' resolvidos no mês','atend','vio')}
@@ -1106,6 +1113,185 @@ async function pedidosTrazer(){
 setInterval(pedidosTrazer,60000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(pedidosTrazer,2500)});
 
+/* ================== CHECKLIST DA PREVENTIVA ==================
+   O rascunho fica neste aparelho (IndexedDB), então funciona sem internet e não se perde se o app fechar.
+   Ao concluir, as fotos sobem, a visita vira "Realizada" e o rascunho só é apagado quando o Drive confirma a gravação. */
+const CK_ITENS={'Rede / Internet':['Internet e velocidade','Cabos e rack','Roteador e switch'],'Wi-Fi':['Sinal do Wi-Fi na loja','Firmware das antenas'],
+  'Equipamentos':['Atualizações do Windows','Espaço em disco','Antivírus','Limpeza dos equipamentos','Nobreak','Câmeras gravando'],'Impressoras':['Teste de impressão','Limpeza das impressoras'],
+  'Backup':['Backup recente conferido'],'Firewall / Segurança':['Firmware do firewall','Acessos e senhas padrão']};
+const CK_S={ok:'OK',at:'Atenção',cr:'Crítico',na:'N/A'},CK_TAG={ok:'t-ok',at:'t-warn',cr:'t-bad',na:'t-n'};
+const ckItens=()=>{const c=S.config.ckItens||{};return Object.fromEntries(RECURSOS.map(g=>[g,Array.isArray(c[g])?c[g]:CK_ITENS[g]||[]]))};
+let CKD=[],CKID='',_ckOc=false,_ckT=0,_ckAviso=false;const CKF=new Map();
+let _ckDb=null;
+const ckDb=()=>_ckDb||(_ckDb=new Promise((ok,er)=>{if(API&&pubMode())return er(new Error('compartilhado'));const r=indexedDB.open('infravex-checklist',1);r.onupgradeneeded=()=>r.result.createObjectStore('r',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>er(r.error)}).catch(e=>{_ckDb=null;throw e}));
+async function ckOp(modo,f){const db=await ckDb();return new Promise((ok,er)=>{const t=db.transaction('r',modo),r=f(t.objectStore('r'));t.oncomplete=()=>ok(r&&r.result);t.onerror=t.onabort=()=>er(t.error)})}
+async function ckPor(o){try{await ckOp('readwrite',s=>s.put(o))}catch(e){if(!_ckAviso){_ckAviso=true;toast('Este aparelho não está guardando o rascunho. Conclua o checklist antes de fechar o app.',7000)}}}
+const ckTirar=id=>ckOp('readwrite',s=>s.delete(id)).catch(()=>{});
+const ckGuardar=d=>{clearTimeout(_ckT);return ckPor(JSON.parse(JSON.stringify(d)))};
+const ckFoto=async i=>{if(CKF.has(i))return CKF.get(i);let r=null;try{r=await ckOp('readonly',s=>s.get('f_'+i))}catch(e){}if(r)CKF.set(i,r.b);return r?r.b:null};
+async function ckCarregar(){try{const l=await ckOp('readonly',s=>s.getAll());l.filter(x=>x.itens&&!CKD.some(d=>d.id===x.id)).forEach(x=>CKD.push(x))}catch(e){}}
+const ckTotal=d=>({n:d.itens.filter(i=>i.s).length,t:d.itens.length});
+const ckBr=s=>String(s||'').split('-').reverse().join('/');
+
+function ckNova(lojaId,visita){
+  const d={id:uid()+uid(),visita:visita||uid(),lojaId,data:agHoje(),ini:new Date().toISOString(),fim:'',nota:'',itens:[]};
+  Object.entries(ckItens()).forEach(([g,l])=>l.forEach(t=>d.itens.push({g,t,s:'',o:'',ch:false,f:[]})));
+  CKD.push(d);ckGuardar(d);go('checklist',d.id);
+}
+function ckAbrir(visita){
+  const v=S.agenda.find(x=>x.id===visita);if(!v)return;
+  const d=CKD.find(x=>x.visita===visita);if(d)return d.fim?toast('Este checklist já foi concluído e está sendo enviado.',4000):go('checklist',d.id);
+  if(v.data>agHoje()&&!confirm('Esta visita está marcada para '+agDia(v.data)+'. Fazer o checklist hoje?'))return;
+  ckNova(v.lojaId,v.id);
+}
+/** Preventiva sem data marcada. Se a loja já tem uma marcada para este mês (ou atrasada), usa essa. */
+function ckAgora(){
+  const vai=l=>{const mes=agHoje().slice(0,7),v=(S.agenda||[]).filter(x=>x.lojaId===l&&x.status==='Agendada'&&x.tipo==='Preventiva'&&x.data.slice(0,7)<=mes).sort((a,b)=>a.data.localeCompare(b.data))[0];
+    const r=CKD.find(x=>x.lojaId===l&&!x.fim);if(r)return go('checklist',r.id);
+    if(v&&confirm('Esta loja tem uma preventiva marcada para '+agDia(v.data)+'. Usar essa visita?'))return ckNova(l,v.id);
+    ckNova(l)};
+  if(AGLOJA)return vai(AGLOJA);
+  modal('Iniciar preventiva',`<label>Loja</label><select id="ck-lj">${lojaOptions('')}</select>`,()=>{const l=val('ck-lj');setTimeout(()=>vai(l),0)},'Começar');
+}
+const ckItemHtml=(d,n)=>{const i=d.itens[n],ruim=i.s==='at'||i.s==='cr',ab=ruim||i.o||i.f.length||i.ab;
+  return `<div class="ck-i" data-n="${n}"><div class="ck-t" id="ckt${n}">${h(i.t)}</div>
+   <div class="ck-s" role="group" aria-labelledby="ckt${n}">${Object.entries(CK_S).map(([k,x])=>`<button type="button" class="${k}" data-cks="${k}" aria-pressed="${i.s===k}">${x}</button>`).join('')}</div>
+   ${ab?`<div class="ck-x"><textarea data-cko maxlength="300" aria-label="Observação: ${h(i.t)}" placeholder="${ruim?'O que está errado? (vai para os pontos de atenção do relatório)':'Observação (só você vê)'}">${h(i.o)}</textarea>
+     ${i.f.length?`<div class="cv-f">${i.f.map((f,k)=>`<span><img alt="Foto ${k+1}" data-ckf="${h(f.i)}"><button type="button" class="btn sm" data-ckfx="${h(f.i)}" aria-label="Remover foto ${k+1}">✕</button></span>`).join('')}</div>`:''}
+     <div class="ck-l">${REMOTE?'<label class="btn sm" style="margin:0;cursor:pointer">📷 Foto<input type="file" accept="image/*" multiple data-ckft style="display:none"></label>':''}${ruim?`<label class="chk" style="margin:0"><input type="checkbox" data-ckch ${i.ch?'checked':''}> Abrir chamado (o cliente vê o título)</label>`:''}<span class="hint" data-ckm role="status" style="margin:0"></span></div></div>`
+   :'<div class="ck-l"><button type="button" class="btn sm" data-ckab>+ Observação ou foto</button></div>'}</div>`};
+VIEWS.checklist=id=>{
+  if(id)CKID=id;const d=CKD.find(x=>x.id===CKID);
+  document.querySelectorAll('aside a').forEach(a=>a.classList.toggle('active',a.dataset.v==='agenda'));
+  if(!d||d.fim||!loja(d.lojaId)){VIEW='agenda';return VIEWS.agenda()}
+  const gs_=[...new Set(d.itens.map(i=>i.g))];
+  $('#main').innerHTML=`<h1 class="page">Checklist da preventiva</h1><p class="sub"><b>${h(lojaNome(d.lojaId))}</b> • ${h(agDia(d.data))} • ${API&&pubMode()?'computador compartilhado: o rascunho some se fechar esta aba':'fica guardado neste aparelho, mesmo sem internet'}</p>
+  <div id="ck">${gs_.map(g=>`<section class="card ck-g"><header><b>${h(g)}</b><button type="button" class="btn sm" data-cktd="${h(g)}">Marcar restantes como OK</button></header>${d.itens.map((i,n)=>i.g===g?ckItemHtml(d,n):'').join('')}</section>`).join('')}
+  <section class="card" style="margin-top:14px"><label for="ck-nota">Resumo da visita (entra no relatório do cliente, opcional)</label><textarea id="ck-nota" maxlength="600" style="font-size:16px" placeholder="Ex.: troca do cabo do caixa 2">${h(d.nota)}</textarea></section></div>
+  <div class="ck-b"><span class="ck-p" id="ck-p" role="status"></span><button class="btn danger" id="ck-del">Descartar</button><button class="btn primary" id="ck-fim">Concluir</button></div>`;
+  const cx=$('#ck'),prog=()=>{const t=ckTotal(d);$('#ck-p').textContent=`${t.n} de ${t.t}`};prog();
+  const fotos=el=>el.querySelectorAll('[data-ckf]').forEach(async m=>{const b=await ckFoto(m.dataset.ckf);if(b){m.src='data:image/jpeg;base64,'+b;m.onclick=()=>fotoGrande(m.src)}});
+  const pinta=n=>{const a=cx.querySelector(`[data-n="${n}"]`);if(!a)return;a.outerHTML=ckItemHtml(d,n);fotos(cx.querySelector(`[data-n="${n}"]`));prog()};
+  fotos(cx);
+  const it=e=>{const x=e.target.closest('[data-n]');return x?{n:+x.dataset.n,i:d.itens[+x.dataset.n],x}:null};
+  const depois=()=>{clearTimeout(_ckT);_ckT=setTimeout(()=>ckGuardar(d),400)};
+  cx.onclick=e=>{
+    const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.cktd!==undefined){d.itens.forEach((i,n)=>{if(i.g===b.dataset.cktd&&!i.s){i.s='ok';pinta(n)}});ckGuardar(d);return}
+    const c=it(e);if(!c)return;
+    if(b.dataset.cks){c.i.s=c.i.s===b.dataset.cks?'':b.dataset.cks;if(c.i.s!=='at'&&c.i.s!=='cr')c.i.ch=false;pinta(c.n);const f=cx.querySelector(`[data-n="${c.n}"] [data-cks="${b.dataset.cks}"]`);if(f)f.focus({preventScroll:true});ckGuardar(d)}
+    else if(b.dataset.ckab!==undefined){c.i.ab=true;pinta(c.n);cx.querySelector(`[data-n="${c.n}"] textarea`).focus()}
+    else if(b.dataset.ckfx){c.i.f=c.i.f.filter(f=>f.i!==b.dataset.ckfx);CKF.delete(b.dataset.ckfx);ckTirar('f_'+b.dataset.ckfx);pinta(c.n);ckGuardar(d)}
+  };
+  cx.oninput=e=>{if(e.target.id==='ck-nota'){d.nota=e.target.value;depois();return}const c=it(e);if(c&&e.target.dataset.cko!==undefined){c.i.o=e.target.value;depois()}};
+  cx.onchange=async e=>{const c=it(e);if(!c)return;
+    if(e.target.dataset.ckch!==undefined){c.i.ch=e.target.checked;ckGuardar(d);return}
+    if(e.target.dataset.ckft===undefined)return;
+    const fs=[...e.target.files],m=t=>{const s=cx.querySelector(`[data-n="${c.n}"] [data-ckm]`);if(s)s.textContent=t};let erro='';e.target.value='';
+    for(const f of fs){if(c.i.f.length>=4){erro='No máximo 4 fotos por item.';break}
+      try{m('Preparando a foto…');const b=await fotoReduzir(f),i=uid()+uid();CKF.set(i,b);await ckPor({id:'f_'+i,b});c.i.f.push({i,n:''})}catch(x){erro=x.message}}
+    await ckGuardar(d);pinta(c.n);m(erro)};
+  $('#ck-del').onclick=()=>{if(!confirm('Descartar este checklist? O que foi marcado e as fotos serão apagados. A visita continua na agenda.'))return;ckApagar(d);go('agenda')};
+  $('#ck-fim').onclick=()=>{
+    const t=ckTotal(d);if(!t.n)return alert('Marque pelo menos um item.');
+    const s=d.itens.findIndex(i=>(i.s==='at'||i.s==='cr')&&!i.o.trim());
+    if(s>=0){alert('Escreva o que está errado em "'+d.itens[s].t+'".');const x=cx.querySelector(`[data-n="${s}"]`);x.scrollIntoView({block:'center'});x.querySelector('textarea').focus({preventScroll:true});return}
+    if(!confirm((t.n<t.t?`${t.t-t.n} item(ns) sem marcar não entram no resultado.\n\n`:'')+'Concluir a visita?'))return;
+    clearTimeout(_ckT);d.fim=new Date().toISOString();ckGuardar(d).then(()=>{ckSync()});
+    AGLOJA='';go('agenda');toast(navigator.onLine===false?'Checklist concluído. Será salvo no Drive quando houver internet.':'Checklist concluído. Salvando no Drive…',4000);
+    ckZap(d.lojaId,d.data,{nota:d.nota,itens:d.itens.map(i=>({...i}))},true);
+  };
+};
+function ckApagar(d){CKD=CKD.filter(x=>x!==d);d.itens.forEach(i=>i.f.forEach(f=>{CKF.delete(f.i);ckTirar('f_'+f.i)}));ckTirar(d.id)}
+/** Grava o resultado na visita e abre os chamados pedidos. Pode rodar de novo sem duplicar (conflito com outro aparelho). */
+function ckAplicar(d){
+  S.agenda=S.agenda||[];let v=S.agenda.find(x=>x.id===d.visita);
+  if(!v){v={id:d.visita,lojaId:d.lojaId,data:d.data,hora:'',tipo:'Preventiva',status:'Realizada',obs:''};S.agenda.push(v)}
+  if(v.data!==d.data)v.hora='';
+  v.data=d.data;v.status='Realizada';
+  v.ck={id:d.id,ini:d.ini,fim:d.fim,nota:d.nota.trim(),itens:d.itens.filter(i=>i.s).map(i=>({g:i.g,t:i.t,s:i.s,o:i.o.trim(),f:i.f.map(f=>f.n).filter(Boolean)}))};
+  d.itens.forEach((i,n)=>{const id='ck'+d.id+n;if(!i.ch||(i.s!=='at'&&i.s!=='cr')||S.chamados.some(t=>t.id===id))return;
+    const f=new Date(d.fim),l=`${f.getFullYear()}-${pad(f.getMonth()+1)}-${pad(f.getDate())}T${pad(f.getHours())}:${pad(f.getMinutes())}`;
+    S.chamados.push({id,num:++S.seq,lojaId:d.lojaId,titulo:i.t+': '+i.o.trim().replace(/\s+/g,' ').slice(0,80),natureza:'Incidente',categoria:CATEGORIAS.includes(i.g)?i.g:'Outros',prioridade:i.s==='cr'?'Alta':'Média',status:'Aberto',canal:'Presencial',tipo:'Remoto',cobravel:false,abertura:l,resolucao:'',
+      descricao:'Encontrado na preventiva de '+ckBr(d.data)+'.\n'+i.o.trim(),solucao:'',visivelCliente:false,minutos:0,pausas:[],avisar:false})});
+}
+const ckTem=d=>(S.agenda||[]).some(v=>v.id===d.visita&&v.ck&&v.ck.id===d.id);
+const ckDentro=()=>CKD.filter(d=>d.fim&&ckTem(d)).map(d=>d.id);
+const ckConfirma=ids=>{if(!ids.length)return;CKD.filter(d=>ids.includes(d.id)).forEach(ckApagar);toast('Checklist salvo no Drive');if(VIEW==='agenda')VIEWS.agenda()};
+/** Envia o que foi concluído. Roda ao concluir, ao abrir o app, quando a internet volta e a cada 30 s. */
+async function ckSync(){
+  if(_ckOc||!S||(API&&!sessao()))return;_ckOc=true;
+  try{
+    for(const d of CKD.filter(x=>x.fim&&loja(x.lojaId))){
+      for(const i of d.itens)for(const f of i.f.slice())if(!f.n){
+        const b=await ckFoto(f.i);
+        if(!b){i.f=i.f.filter(x=>x!==f);await ckGuardar(d);continue}
+        try{f.n=await gs('fotoSalvar',b)}catch(e){if(!/Foto inválida/.test(e.message))throw e;i.f=i.f.filter(x=>x!==f)}
+        await ckGuardar(d);
+      }
+      if(!ckTem(d)){ckAplicar(d);save(true);if(VIEW==='agenda')VIEWS.agenda()}
+      else if(REMOTE&&!dirty&&!saving&&!pending)save(true);
+      if(!REMOTE)ckConfirma([d.id]);
+    }
+  }catch(e){}
+  finally{_ckOc=false}
+}
+setInterval(()=>{if(CKD.some(d=>d.fim))ckSync()},30000);
+window.addEventListener('online',()=>ckSync());
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ckv],[data-ckd],[data-ckr]');if(!b)return;
+  if(b.dataset.ckv!==undefined)ckAbrir(b.dataset.ckv);else if(b.dataset.ckd!==undefined)go('checklist',b.dataset.ckd);else ckVer(b.dataset.ckr)});
+const ckTag=v=>{const c=k=>v.ck.itens.filter(i=>i.s===k).length,a=c('at'),x=c('cr');return x?`<span class="tag t-bad">${x} crítico${x===1?'':'s'}</span>`:a?`<span class="tag t-warn">${a} em atenção</span>`:'<span class="tag t-ok">tudo ok</span>'};
+/** Resumo para o cliente: só o que já vai para o relatório. Observação de item OK ou N/A e fotos ficam de fora. */
+function ckResumo(lojaId,data,c){
+  const de=s=>c.itens.filter(i=>i.s===s),l=[`*Visita preventiva realizada*`,`${lojaNome(lojaId)} • ${ckBr(data)}`];
+  if(de('ok').length)l.push('',`✅ *Verificado e em ordem:*`,...[...new Set(de('ok').map(i=>i.g))].map(g=>`• ${g}: ${de('ok').filter(i=>i.g===g).map(i=>i.t).join(', ')}`));
+  if(de('cr').length)l.push('',`🔴 *Precisa de solução:*`,...de('cr').map(i=>`• ${i.t}: ${i.o.trim()}`));
+  if(de('at').length)l.push('',`⚠️ *Pontos de atenção:*`,...de('at').map(i=>`• ${i.t}: ${i.o.trim()}`));
+  if(c.nota.trim())l.push('',`*Resumo da visita:*`,c.nota.trim());
+  return l.concat('',empresa().razao).join('\n');
+}
+/** Abre o WhatsApp com o texto pronto. Quem escolhe a conversa e envia é você. */
+function ckZap(lojaId,data,c,concluiu){
+  const cl=cliente((loja(lojaId)||{}).clienteId)||{};
+  modal(concluiu?'Checklist concluído':'Resumo pelo WhatsApp',`<p style="margin-top:0">Quer enviar o resumo da visita ao cliente pelo WhatsApp?</p>
+   <label for="ckz-n">WhatsApp com DDD (vazio = escolher o contato no WhatsApp)</label><input id="ckz-n" type="tel" inputmode="tel" maxlength="25" style="font-size:16px" value="${h(cl.telefone||'')}">
+   <label for="ckz-t" style="margin-top:12px">Mensagem (pode editar)</label><textarea id="ckz-t" rows="11" style="font-size:16px">${h(ckResumo(lojaId,data,c))}</textarea>
+   <p id="ckz-m" role="alert" style="color:var(--bad);font-size:13px;min-height:18px;margin:6px 0"></p>
+   <a class="btn primary" id="ckz-e" href="https://wa.me/" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;padding:12px">Abrir no WhatsApp</a>`);
+  $('#ckz-e').onclick=e=>{
+    let n=val('ckz-n').replace(/\D/g,'').replace(/^0+/,'');const t=val('ckz-t'),er=x=>{e.preventDefault();$('#ckz-m').textContent=x};$('#ckz-m').textContent='';
+    if(!t)return er('Escreva a mensagem.');
+    if(n.length===10||n.length===11)n='55'+n;
+    if(val('ckz-n')&&!/^55\d{10,11}$/.test(n))return er('Confira o número: use DDD e telefone, ou deixe vazio para escolher o contato.');
+    e.currentTarget.href='https://wa.me/'+n+'?text='+encodeURIComponent(t);
+  };
+}
+function ckVer(id){
+  const v=S.agenda.find(x=>x.id===id);if(!v||!v.ck)return;const c=v.ck;
+  modal('Checklist • '+h(lojaNome(v.lojaId)),`<div class="muted" style="margin-bottom:10px">${h(agDia(v.data))} • ${fmtDH(c.ini)} até ${fmtDH(c.fim)}</div>
+   ${c.nota?`<p style="white-space:pre-wrap">${h(c.nota)}</p>`:''}${[...new Set(c.itens.map(i=>i.g))].map(g=>`<div class="section-t">${h(g)}</div>${c.itens.filter(i=>i.g===g).map(i=>`<div style="padding:8px 0;border-bottom:1px solid var(--line)"><div style="display:flex;gap:10px;justify-content:space-between"><span>${h(i.t)}</span><span class="tag ${CK_TAG[i.s]||'t-n'}">${CK_S[i.s]||''}</span></div>${i.o?`<div class="muted" style="font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere">${h(i.o)}</div>`:''}${(i.f||[]).length?`<div class="cv-f">${i.f.map((f,k)=>`<img alt="Foto ${k+1} de ${h(i.t)}" data-foto="${h(f)}" style="cursor:zoom-in;min-width:48px">`).join('')}</div>`:''}</div>`).join('')}`).join('')}`);
+  document.querySelectorAll('#mbody [data-foto]').forEach(i=>convFoto(i,i.dataset.foto));
+  $('#mcancel').insertAdjacentHTML('beforebegin','<button type="button" class="btn primary" id="ckz-a">Enviar resumo pelo WhatsApp</button>');
+  $('#ckz-a').onclick=()=>ckZap(v.lojaId,v.data,c);
+}
+function ckConfig(){
+  const c=ckItens();
+  modal('Itens do checklist',`<p class="hint" style="margin-top:0">Um item por linha. Vale para os próximos checklists de todas as lojas. O nome do item aparece no relatório do cliente.</p>${RECURSOS.map((g,n)=>`<div style="margin-top:12px"><label for="ckc${n}">${h(g)}</label><textarea id="ckc${n}" rows="4">${h(c[g].join('\n'))}</textarea></div>`).join('')}<div style="margin-top:12px"><button type="button" class="btn sm" id="ckc-p">Voltar aos itens padrão</button></div>`,()=>{
+    const n=Object.fromEntries(RECURSOS.map((g,k)=>[g,[...new Set(val('ckc'+k).split('\n').map(x=>x.trim().slice(0,80)).filter(Boolean))].slice(0,15)]));
+    if(!Object.values(n).some(l=>l.length)){alert('Deixe pelo menos um item.');return false}
+    S.config.ckItens=n;save();toast('Itens do checklist salvos')});
+  $('#ckc-p').onclick=()=>RECURSOS.forEach((g,n)=>{$('#ckc'+n).value=CK_ITENS[g].join('\n')});
+}
+/* fechamento do mês: o último checklist da loja preenche a tela, e você revisa e salva */
+const ckDoMes=(lojaId,c)=>(S.agenda||[]).filter(v=>v.lojaId===lojaId&&v.ck&&v.status==='Realizada'&&v.tipo==='Preventiva'&&String(v.data).slice(0,7)===c).sort((a,b)=>(a.data+a.ck.fim).localeCompare(b.data+b.ck.fim)).pop();
+function ckFech(v){
+  const c=v.ck,pior=l=>l.some(i=>i.s==='cr')?'Crítico':l.some(i=>i.s==='at')?'Atenção':l.some(i=>i.s==='ok')?'OK':'N/A',ok=c.itens.filter(i=>i.s==='ok').map(i=>i.t);
+  const ruins=c.itens.filter(i=>i.s==='cr').concat(c.itens.filter(i=>i.s==='at')),fr=s=>s.replace(/[\s.;]+$/,'');
+  return {recursos:Object.fromEntries(RECURSOS.map(r=>[r,pior(c.itens.filter(i=>i.g===r))])),prevStatus:'Realizada',
+    prevTexto:'Preventiva realizada em '+ckBr(v.data)+'.'+(ok.length?' Verificados e em ordem: '+ok.join(', ')+'.':'')+(c.nota?' '+c.nota:''),
+    atencao:ruins.map(i=>i.t+': '+fr(i.o)+'.').join('\n'),acao:c.itens.filter(i=>i.s==='cr').map(i=>'Resolver: '+i.t+'.').join('\n')};
+}
+
 /* ================== AGENDA DE VISITAS ================== */
 const AG_TIPOS=['Preventiva','Visita técnica'],AG_ST=['Agendada','Realizada','Cancelada'];
 let AGLOJA='';
@@ -1119,13 +1305,14 @@ VIEWS.agenda=()=>{
   const prox=list.filter(v=>v.status==='Agendada').sort((a,b)=>(a.data+(a.hora||'')).localeCompare(b.data+(b.hora||'')));
   const feitas=list.filter(v=>v.status!=='Agendada').sort((a,b)=>b.data.localeCompare(a.data)).slice(0,60);
   const tag=v=>v.status==='Realizada'?'<span class="tag t-ok">Realizada</span>':v.status==='Cancelada'?'<span class="tag t-n">Cancelada</span>':v.data<hoje?'<span class="tag t-bad">Atrasada</span>':v.data===hoje?'<span class="tag t-warn">Hoje</span>':'<span class="tag t-b">Agendada</span>';
-  const tab=(arr,vz)=>arr.length?`<table class="resp"><tr><th>Data</th><th>Loja</th><th>Tipo</th><th>Situação</th><th></th></tr>${arr.map(v=>`<tr><td><b>${h(agDia(v.data))}</b>${v.hora?' '+h(v.hora):''}</td><td class="full">${h(lojaNome(v.lojaId))}${v.obs?`<div class="muted" style="font-size:12px">${h(v.obs)}</div>`:''}</td><td>${h(v.tipo)}</td><td>${tag(v)}</td><td class="right full" style="white-space:nowrap">${v.status==='Agendada'?`<button class="btn sm primary" data-ag-ok="${h(v.id)}">Marcar como feita</button> `:''}<button class="btn sm" data-ag-ed="${h(v.id)}">Editar</button></td></tr>`).join('')}</table>`:`<div class="empty">${vz}</div>`;
+  const tab=(arr,vz)=>arr.length?`<table class="resp"><tr><th>Data</th><th>Loja</th><th>Tipo</th><th>Situação</th><th></th></tr>${arr.map(v=>`<tr><td><b>${h(agDia(v.data))}</b>${v.hora?' '+h(v.hora):''}</td><td class="full">${h(lojaNome(v.lojaId))}${v.obs?`<div class="muted" style="font-size:12px">${h(v.obs)}</div>`:''}</td><td>${h(v.tipo)}</td><td>${tag(v)}</td><td class="right full">${v.ck?ckTag(v)+` <button class="btn sm" data-ckr="${h(v.id)}">Ver checklist</button> `:''}${CKD.some(d=>d.visita===v.id&&d.fim)?'':v.status==='Agendada'&&v.tipo==='Preventiva'?`<button class="btn sm primary" data-ckv="${h(v.id)}">${CKD.some(d=>d.visita===v.id)?'Continuar checklist':'Checklist'}</button> `:''}${v.status==='Agendada'&&!CKD.some(d=>d.visita===v.id&&d.fim)?`<button class="btn sm ${v.tipo==='Preventiva'?'':'primary'}" data-ag-ok="${h(v.id)}">Marcar como feita</button> `:''}<button class="btn sm" data-ag-ed="${h(v.id)}">Editar</button></td></tr>`).join('')}</table>`:`<div class="empty">${vz}</div>`;
   $('#main').innerHTML=`<h1 class="page">Agenda de visitas</h1><p class="sub">Preventivas e visitas técnicas de cada loja. O cliente vê as datas na área dele; a observação é só sua.</p>
-  <div class="toolbar"><select id="ag-loja" style="width:auto">${lojaOptions(AGLOJA,true)}</select><div class="spacer"></div><button class="btn primary" id="ag-novo">+ Agendar visita</button></div>
+  <div class="toolbar"><select id="ag-loja" style="width:auto">${lojaOptions(AGLOJA,true)}</select><div class="spacer"></div><button class="btn" id="ck-cfg">Itens do checklist</button><button class="btn" id="ck-ag">Iniciar preventiva</button><button class="btn primary" id="ag-novo">+ Agendar visita</button></div>
+  ${CKD.map(d=>`<div class="card" style="margin-bottom:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span class="tag ${d.fim?'t-warn':'t-b'}">${d.fim?'Enviando':'Em andamento'}</span><b style="flex:1;min-width:160px">Checklist • ${h(lojaNome(d.lojaId))}</b>${d.fim?'<span class="muted" style="font-size:13px">Guardado neste aparelho. Deixe o app aberto com internet até concluir.</span>':`<span class="muted">${ckTotal(d).n} de ${ckTotal(d).t}</span><button class="btn sm primary" data-ckd="${h(d.id)}">Continuar</button>`}</div>`).join('')}
   <div class="card pnl"><div class="pnl-h"><h3>Próximas</h3><div class="spacer"></div><span class="tag t-n">${prox.length}</span></div><div class="pnl-b">${tab(prox,'Nenhuma visita agendada.')}</div></div>
   <div class="card pnl" style="margin-top:18px"><div class="pnl-h"><h3>Realizadas e canceladas</h3></div><div class="pnl-b">${tab(feitas,'Nada por aqui ainda.')}</div></div>`;
   $('#ag-loja').onchange=e=>{AGLOJA=e.target.value;VIEWS.agenda()};
-  $('#ag-novo').onclick=()=>agEditar();
+  $('#ag-novo').onclick=()=>agEditar();$('#ck-ag').onclick=ckAgora;$('#ck-cfg').onclick=ckConfig;
   document.querySelectorAll('[data-ag-ed]').forEach(b=>b.onclick=()=>agEditar(b.dataset.agEd));
   document.querySelectorAll('[data-ag-ok]').forEach(b=>b.onclick=()=>{const v=S.agenda.find(x=>x.id===b.dataset.agOk);if(!v)return;
     if(v.data>agHoje()){if(!confirm('Esta visita está marcada para '+agDia(v.data)+'. Marcar como feita hoje?'))return;v.data=agHoje();v.hora=''}
@@ -1153,13 +1340,14 @@ VIEWS.fechamento=(lojaId)=>{
   if(lojaId)FLOJA=lojaId;
   if(!lojasOp().length){$('#main').innerHTML='<h1>Fechamento mensal</h1><div class="empty">Cadastre uma loja primeiro.</div>';return}
   if(!loja(FLOJA)||ehParc(loja(FLOJA)))FLOJA=lojasOp()[0].id;
-  const l=loja(FLOJA);const m=metricas(FLOJA,COMP);
+  const l=loja(FLOJA);const m=metricas(FLOJA,COMP),ckm=ckDoMes(FLOJA,COMP);
   const ant=S.fechamentos.filter(x=>x.lojaId===FLOJA&&x.comp<COMP).sort((a,b)=>b.comp.localeCompare(a.comp))[0];
-  const f=m.f||{recursos:Object.fromEntries(RECURSOS.map(r=>[r,'OK'])),prevStatus:'Realizada',prevTexto:'',atencao:'',acao:'',extras:[],recomendacoes:''};
+  const f=m.f||{recursos:Object.fromEntries(RECURSOS.map(r=>[r,'OK'])),prevStatus:'Realizada',prevTexto:'',atencao:'',acao:'',extras:[],recomendacoes:'',...(ckm?ckFech(ckm):{})};
   $('#main').innerHTML=`
   <h1 class="page">Fechamento mensal</h1><p class="sub">O que não vem dos chamados: acompanhamento, preventiva, pontos de atenção e cobranças extras</p>
   <div class="toolbar"><select id="fl" style="width:auto">${lojaOptions(FLOJA)}</select> Competência ${compSelect()}
     <div class="spacer"></div><button class="btn" id="copiar" ${ant?`title="Preenche a tela com o fechamento de ${compLabel(ant.comp)}"`:'disabled title="Esta loja ainda não tem fechamento anterior" style="opacity:.5;cursor:not-allowed"'}>Copiar do mês anterior${ant?` (${compLabel(ant.comp)})`:''}</button><button class="btn" onclick="go('relatorios','${FLOJA}')">Ver relatório</button></div>
+  ${ckm?`<div class="card" style="margin-bottom:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap"><span style="flex:1;min-width:200px">${m.f?`Há um checklist da preventiva de ${ckBr(ckm.data)}.`:`<b>Preenchido com o checklist de ${ckBr(ckm.data)}.</b> Revise e salve o fechamento.`}</span>${ckTag(ckm)}<button class="btn sm" data-ckr="${h(ckm.id)}">Ver checklist</button>${m.f?'<button class="btn sm primary" id="ck-usar">Usar no fechamento</button>':''}</div>`:''}
   <div class="grid g4" style="margin-bottom:16px">${kpi(m.abertos.length,'Atendimentos','vindos dos chamados')}${kpi(m.resolvidos.length,'Resolvidos')}${kpi(m.pend.length,'Pendências')}${kpi(m.visitasCob.length,'Visitas cobráveis',money(m.visitasCob.length*(+l.valorVisita||0)))}</div>
   <div class="grid g2">
    <div class="card"><b>Acompanhamento dos recursos</b><div style="margin-top:12px">
@@ -1193,6 +1381,11 @@ VIEWS.fechamento=(lojaId)=>{
     $('#pst').value=ant.prevStatus||'Realizada';
     $('#ptx').value=ant.prevTexto||'';$('#att').value=ant.atencao||'';$('#aca').value=ant.acao||'';$('#rec').value=ant.recomendacoes||'';
     toast(`Copiado de ${compLabel(ant.comp)}. Revise e clique em Salvar fechamento`);
+  };
+  if($('#ck-usar'))$('#ck-usar').onclick=()=>{
+    if(!confirm('Substituir recursos, preventiva e pontos de atenção da tela pelo resultado do checklist? (só será gravado quando você clicar em Salvar)'))return;
+    const c=ckFech(ckm);RECURSOS.forEach((r,i)=>{$('#r'+i).value=c.recursos[r]});$('#pst').value=c.prevStatus;$('#ptx').value=c.prevTexto;$('#att').value=c.atencao;$('#aca').value=c.acao;
+    toast('Preenchido com o checklist. Revise e clique em Salvar fechamento',4000);
   };
   if($('#envF'))$('#envF').onclick=()=>{$('#salvarF').onclick();enviarRelDialog(FLOJA,COMP)};
   $('#salvarF').onclick=()=>{
