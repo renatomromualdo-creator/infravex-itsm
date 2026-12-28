@@ -868,6 +868,9 @@ VIEWS.chamados=()=>{
   $('#f-de').onchange=e=>{FILT.de=e.target.value;if(FILT.ate&&FILT.de>FILT.ate)FILT.ate=FILT.de;VIEWS.chamados()};
   $('#f-ate').onchange=e=>{FILT.ate=e.target.value;if(FILT.de&&FILT.ate<FILT.de)FILT.de=FILT.ate;VIEWS.chamados()};
 };
+/* e-mails ao cliente (recebido / resolvido): quem envia é o servidor, a cada 5 min */
+const avLiga=id=>{const l=loja(id);return !!(l&&l.avisoCh===true&&l.avisoMail)};
+const avRec=s=>{const t=new Date(s||'').getTime();return !!t&&Math.abs(Date.now()-t)<864e5};
 function editChamado(id,pre){
   if(!lojasOp().length){alert('Cadastre primeiro um cliente e uma loja.');return go('clientes')}
   const t=S.chamados.find(x=>x.id===id)||{lojaId:FILT.loja||lojasOp()[0].id,natureza:'Solicitação',categoria:'Outros',prioridade:'Média',status:'Aberto',canal:'WhatsApp',abertura:nowLocal(),tipo:'Remoto',minutos:'',...(pre||{})};
@@ -888,6 +891,7 @@ function editChamado(id,pre){
     <div style="grid-column:1/-1"><label>Descrição do problema</label><textarea id="c-desc">${h(t.descricao)}</textarea></div>
     <div style="grid-column:1/-1"><label>Solução aplicada</label><textarea id="c-sol">${h(t.solucao)}</textarea>
      <label style="margin-top:8px;display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-vis" style="width:auto" ${t.visivelCliente===true?'checked':''}> Mostrar a descrição e a solução ao cliente</label><div class="hint">O título, o status e as datas sempre aparecem na área do cliente${t.pedido?', assim como o texto que ele mesmo escreveu ao abrir':''}. Não escreva senhas no título nem, se marcar esta opção, na descrição e na solução.</div></div>
+    <div style="grid-column:1/-1" id="c-av-box"></div>
     <div><label>Tempo gasto (minutos)</label><input type="number" id="c-min" value="${h(t.minutos)}"></div>
   </div>
   ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="c-del">Excluir chamado</button></div>`:''}`,()=>{
@@ -902,9 +906,18 @@ function editChamado(id,pre){
     if(AGUARD(n.status)){const desde=val('c-pz')||nowLocal();if(aberta)aberta.ini=desde;else pz.push({ini:desde})}
     else if(aberta)aberta.fim=n.resolucao||nowLocal();
     n.pausas=pz.filter(p=>p.ini&&(!p.fim||p.fim>p.ini));
+    // aviso por e-mail ao cliente: marca quando abriu e quando resolveu (lançamento de mais de 24 h atrás não avisa)
+    const jaRes=!!id&&t.status==='Resolvido',cAv=$('#c-av'),ag=new Date().toISOString();
+    if(avLiga(n.lojaId)&&cAv)n.avisar=cAv.checked;
+    if(!id&&avRec(n.abertura))n.avisoR=ag;
+    if(n.status==='Resolvido'&&!jaRes)n.avisoF=avRec(n.resolucao)?ag:'';
     if(!id){n.id=uid();n.num=++S.seq;S.chamados.push(n)}else Object.assign(t,n);
     save();VIEWS[VIEW]();
   });
+  let avSim=t.avisar!==undefined?t.avisar===true:t.status!=='Resolvido';
+  const avBox=()=>{const l=loja($('#c-loja').value),c=$('#c-av');if(c)avSim=c.checked;
+    $('#c-av-box').innerHTML=avLiga(l&&l.id)?`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-av" style="width:auto" ${avSim?'checked':''}> Avisar o cliente por e-mail quando o chamado for recebido e resolvido</label><div class="hint">Vai para ${h(l.avisoMail)}, alguns minutos depois de salvar. A solução só aparece no e-mail se estiver marcada para mostrar ao cliente.</div>`:'<div class="hint">✉ Avisos por e-mail desligados nesta loja. Para ligar: Clientes e lojas → editar a loja.</div>'};
+  avBox();$('#c-loja').onchange=avBox;
   $('#c-st').onchange=e=>{$('#c-pz-box').style.display=AGUARD(e.target.value)?'':'none'};
   const pzRow=(i,f)=>{const d=document.createElement('div');d.className='pz-row';d.style.cssText='display:flex;gap:6px;align-items:center;margin-bottom:6px';d.innerHTML='<input type="datetime-local" class="pz-i" style="flex:1"><span>até</span><input type="datetime-local" class="pz-f" style="flex:1"><button type="button" class="btn sm" title="Remover período">✕</button>';d.querySelector('.pz-i').value=i||'';d.querySelector('.pz-f').value=f||'';d.querySelector('button').onclick=()=>d.remove();$('#c-pzl').appendChild(d)};
   (t.pausas||[]).filter(p=>p.fim).forEach(p=>pzRow(p.ini,p.fim));
@@ -939,7 +952,7 @@ async function pedidosTrazer(){
     nv.sort((a,b)=>a.em.localeCompare(b.em)).forEach(p=>{
       S.cliVistos.push(p.id);if(!loja(p.lojaId))return;
       S.chamados.push({id:p.id,num:++S.seq,lojaId:p.lojaId,titulo:p.titulo,natureza:p.parada?'Incidente':'Solicitação',categoria:CATEGORIAS.includes(p.categoria)?p.categoria:'Outros',prioridade:p.parada?'Alta':'Média',status:'Aberto',canal:'Área do cliente',tipo:'Remoto',cobravel:false,abertura:p.abertura,resolucao:'',
-        descricao:p.texto+'\n\nAberto pelo cliente: '+(p.nome||p.u)+(p.contato?'\nFalar com: '+p.contato:'')+(p.parada?'\n\nO cliente marcou: loja parada.':''),solucao:'',visivelCliente:false,minutos:0,pausas:[],
+        descricao:p.texto+'\n\nAberto pelo cliente: '+(p.nome||p.u)+(p.contato?'\nFalar com: '+p.contato:'')+(p.parada?'\n\nO cliente marcou: loja parada.':''),solucao:'',visivelCliente:false,minutos:0,pausas:[],avisoR:p.em,...(avLiga(p.lojaId)?{avisar:true}:{}),
         pedido:{u:p.u,nome:p.nome,contato:p.contato,texto:p.texto,parada:!!p.parada,em:p.em}});
     });
     S.cliVistos=S.cliVistos.slice(-500);
@@ -1385,10 +1398,16 @@ function editLoja(id,clienteId){
    <div><label>Razão social</label><input id="l-raz" value="${h(l.razaoSocial)}"></div><div><label>CNPJ</label><input id="l-cnpj" value="${h(fmtCNPJ(l.cnpj))}" inputmode="numeric"></div>
    <div><label>Valor do contrato mensal (R$)</label><input type="number" step="0.01" id="l-val" value="${h(l.valorContrato)}"></div>
    <div><label>Valor da visita adicional (R$)</label><input type="number" step="0.01" id="l-vis" value="${h(l.valorVisita)}"></div>
-   <div style="grid-column:1/-1"><label>E-mail para relatórios</label><input id="l-mail" value="${h(l.emailRel)}" placeholder="Ex.: financeiro@cliente.com.br (separe vários com vírgula)"><div class="hint">Para onde vai o relatório mensal. Vazio = usa o e-mail do cliente.</div></div></div>
+   <div style="grid-column:1/-1"><label>E-mail para relatórios</label><input id="l-mail" value="${h(l.emailRel)}" placeholder="Ex.: financeiro@cliente.com.br (separe vários com vírgula)"><div class="hint">Para onde vai o relatório mensal. Vazio = usa o e-mail do cliente.</div></div>
+   <div style="grid-column:1/-1"><label>Avisos de chamado por e-mail</label><label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="l-avch" style="width:auto" ${l.avisoCh===true?'checked':''}> Avisar o cliente quando um chamado for recebido e resolvido</label>
+    <input id="l-avmail" style="margin-top:8px" value="${h(l.avisoMail)}" placeholder="Ex.: gerente@cliente.com.br (separe vários com vírgula)"><div class="hint">Para onde vão os avisos. Em cada chamado dá para desmarcar o aviso.</div></div></div>
    ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="l-del">Excluir loja</button></div>`:''}`,()=>{
     if(!val('l-nome')){alert('Informe o nome.');return false}
-    const n={nome:val('l-nome'),endereco:val('l-end'),razaoSocial:val('l-raz'),cnpj:val('l-cnpj').replace(/\D/g,''),valorContrato:+val('l-val')||0,valorVisita:+val('l-vis')||0,emailRel:val('l-mail')};
+    const n={nome:val('l-nome'),endereco:val('l-end'),razaoSocial:val('l-raz'),cnpj:val('l-cnpj').replace(/\D/g,''),valorContrato:+val('l-val')||0,valorVisita:+val('l-vis')||0,emailRel:val('l-mail'),avisoCh:$('#l-avch').checked,avisoMail:val('l-avmail')};
+    const avm=n.avisoMail.split(/[\s,;]+/).filter(Boolean);
+    if(n.avisoCh&&!avm.length){alert('Informe o e-mail para os avisos de chamado.');return false}
+    if(avm.length>10||avm.some(x=>!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))){alert('Confira o e-mail dos avisos de chamado.');return false}
+    if(n.avisoCh&&l.avisoCh!==true)n.avisoDesde=new Date().toISOString();
     if(id)Object.assign(l,n);else S.lojas.push({id:uid(),clienteId,...n});save();VIEWS.clientes();
   });
   if(id)$('#l-del').onclick=()=>{if(S.chamados.some(t=>t.lojaId===id))return alert('Esta loja tem chamados registrados; não pode ser excluída.');if(confirm('Excluir loja?')){S.lojas=S.lojas.filter(x=>x.id!==id);S.fechamentos=S.fechamentos.filter(f=>f.lojaId!==id);S.ativos=S.ativos.filter(a=>a.lojaId!==id);save();closeModal();VIEWS.clientes()}};
