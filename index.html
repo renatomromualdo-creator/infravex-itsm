@@ -658,7 +658,7 @@ document.addEventListener('visibilitychange',async()=>{
   if(!REMOTE||document.hidden||dirty||saving||!S)return;
   try{const txt=await gs('carregar');if(txt){const d=JSON.parse(txt);if((d._ver||0)>VER&&!dirty&&!saving){S=d;VER=d._ver;cache();if(!document.querySelector('.modal-bg'))rerender()}}}catch(e){}
 });
-window.addEventListener('beforeunload',e=>{if(REMOTE&&(dirty||saving)){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(Date.now()-(window._ckSai||0)<2000)return;if(REMOTE&&(dirty||saving)){e.preventDefault();e.returnValue=''}});
 
 /* ================== UTIL ================== */
 const $=s=>document.querySelector(s);
@@ -1250,21 +1250,24 @@ function ckResumo(lojaId,data,c){
   if(c.nota.trim())l.push('',`*Resumo da visita:*`,c.nota.trim());
   return l.concat('',empresa().razao).join('\n');
 }
-/** Abre o WhatsApp com o texto pronto. Quem escolhe a conversa e envia é você. */
+/** Abre o WhatsApp com o texto pronto. Quem escolhe a conversa e envia é você.
+   No Android, um botão para cada aplicativo: o link comum abre sempre o que está como padrão no celular. */
+const CK_ZAPS=!GAS&&/Android/.test(navigator.userAgent)?[['com.whatsapp','WhatsApp'],['com.whatsapp.w4b','WhatsApp Business']]:[['','Abrir no WhatsApp']];
 function ckZap(lojaId,data,c,concluiu){
   const cl=cliente((loja(lojaId)||{}).clienteId)||{};
   modal(concluiu?'Checklist concluído':'Resumo pelo WhatsApp',`<p style="margin-top:0">Quer enviar o resumo da visita ao cliente pelo WhatsApp?</p>
    <label for="ckz-n">WhatsApp com DDD (vazio = escolher o contato no WhatsApp)</label><input id="ckz-n" type="tel" inputmode="tel" maxlength="25" style="font-size:16px" value="${h(cl.telefone||'')}">
    <label for="ckz-t" style="margin-top:12px">Mensagem (pode editar)</label><textarea id="ckz-t" rows="11" style="font-size:16px">${h(ckResumo(lojaId,data,c))}</textarea>
    <p id="ckz-m" role="alert" style="color:var(--bad);font-size:13px;min-height:18px;margin:6px 0"></p>
-   <a class="btn primary" id="ckz-e" href="https://wa.me/" target="_blank" rel="noopener noreferrer" style="display:block;text-align:center;text-decoration:none;padding:12px">Abrir no WhatsApp</a>`);
-  $('#ckz-e').onclick=e=>{
+   ${CK_ZAPS[1]?'<div style="font-weight:600;margin-bottom:8px">Abrir em qual aplicativo?</div>':''}<div style="display:flex;gap:10px">${CK_ZAPS.map(([k,n])=>`<a class="btn primary" data-ckz="${k}" href="https://wa.me/" ${k?'':'target="_blank"'} rel="noopener noreferrer" style="flex:1;display:flex;align-items:center;justify-content:center;min-height:48px;text-align:center;text-decoration:none">${n}</a>`).join('')}</div>`);
+  document.querySelectorAll('[data-ckz]').forEach(b=>b.onclick=e=>{
     let n=val('ckz-n').replace(/\D/g,'').replace(/^0+/,'');const t=val('ckz-t'),er=x=>{e.preventDefault();$('#ckz-m').textContent=x};$('#ckz-m').textContent='';
     if(!t)return er('Escreva a mensagem.');
     if(n.length===10||n.length===11)n='55'+n;
     if(val('ckz-n')&&!/^55\d{10,11}$/.test(n))return er('Confira o número: use DDD e telefone, ou deixe vazio para escolher o contato.');
-    e.currentTarget.href='https://wa.me/'+n+'?text='+encodeURIComponent(t);
-  };
+    const k=b.dataset.ckz,tx='text='+encodeURIComponent(t);if(k)window._ckSai=Date.now();
+    b.href=k?'intent://send?'+(n?'phone='+n+'&':'')+tx+'#Intent;scheme=whatsapp;package='+k+';end':'https://wa.me/'+n+'?'+tx;
+  });
 }
 function ckVer(id){
   const v=S.agenda.find(x=>x.id===id);if(!v||!v.ck)return;const c=v.ck;
