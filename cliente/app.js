@@ -1,4 +1,4 @@
-/* Área do cliente Infravex: consulta e abertura de chamados. Quem decide o que aparece e o que é aceito é o servidor. */
+/* Área do cliente Infravex: consulta, abertura de chamados e conversa com a Infravex. Quem decide o que aparece e o que é aceito é o servidor. */
 'use strict';
 (() => {
 const API_URL = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec';
@@ -106,6 +106,7 @@ async function atualizar() {
   } catch (e) { if (e.message !== 'sessao') FALHA = 'Sem conexão com o servidor: mostrando a última leitura.'; }
   OCUP = false;
   // não redesenha enquanto a pessoa digita ou lê o gráfico
+  if (D && $('main') && CONV) { atualizarConversa(); return; }
   if (D && $('main') && !$('.novo') && !(document.activeElement && document.activeElement.id === 'busca') && !$('.graf svg:hover')) desenhar();
 }
 setInterval(atualizar, 60000);
@@ -208,6 +209,7 @@ function telaResumo(l, e) {
     <div class="card num"><span>Internet disponível</span><b>${l.vigia ? mesPct(l.vigia.mes) : '—'}</b><i>em ${comp(D.comp)}</i></div>
     <div class="card num"><span>Chamados em aberto</span><b>${ab.length}</b><i>${ab.length ? (ab.filter(t => t.sla === 'estourado').length ? plural(ab.filter(t => t.sla === 'estourado').length, 'fora do prazo', 'fora do prazo') : 'todos no prazo') : 'tudo em dia'}</i></div></div>
    ${e.s ? `<p class="erro">${h(e.s)}</p>` : ''}
+   ${l.chamados.filter(temNova).map(t => `<p class="certo"><button type="button" data-conv="${h(t.id)}">Nova resposta da Infravex no chamado ${t.num ? '#' + h(t.num) : h(t.titulo)}</button></p>`).join('')}
    <div class="abrir"><span>${l.visitas.proximas.length ? 'Próxima visita: <b>' + h(quandoV(l.visitas.proximas[0])) + '</b> (' + h(l.visitas.proximas[0].tipo.toLowerCase()) + ')' : ''}</span><button type="button" class="botao" data-novo>+ Abrir chamado</button></div>
    <div class="duas"><section class="card"><h2>O que está pesando na saúde</h2>${l.saude.motivos.length ? `<ul class="motivos">${l.saude.motivos.map(m => `<li>${h(m)}</li>`).join('')}</ul>` : '<p class="sub">Nada a observar neste mês.</p>'}</section>
    <section class="card"><h2>Equipamentos</h2>${eq.length ? (e.vivo ? `<p class="sub">${on} de ${eq.length} online${off ? `, ${off} offline` : ''}.</p>${off ? `<ul class="motivos">${eq.filter(x => x.k === 'off').map(x => `<li>${h(x.a.nome)}</li>`).join('')}</ul>` : ''}` : '<p class="sub">Sem leitura neste momento.</p>') : '<p class="sub">Nenhum equipamento monitorado.</p>'}</section>
@@ -235,15 +237,16 @@ function listaChamados(l) {
   return v.map(t => `<article class="ch"><div class="l1"><b>${t.num ? '#' + h(t.num) + ' ' : ''}${h(t.titulo)}</b><span class="tag g-${stCls(t.status)}">${h(t.status)}</span><span class="tag g-${SLA[t.sla][0]}">${SLA[t.sla][1]}</span></div>
     <div class="l2">${h(t.natureza)} • ${h(t.categoria)} • prioridade ${h(t.prioridade.toLowerCase())} • ${t.tipo === 'Visita' ? 'visita na loja' : 'atendimento remoto'}</div>
     <div class="l2">Aberto em ${dt(t.abertura)}${t.resolucao ? ' • resolvido em ' + dt(t.resolucao) : ''}</div>
-    ${t.descricao || t.solucao ? `<dl>${t.descricao ? `<dt>Descrição</dt><dd>${h(t.descricao)}</dd>` : ''}${t.solucao ? `<dt>Solução</dt><dd>${h(t.solucao)}</dd>` : ''}</dl>` : ''}</article>`).join('');
+    ${t.descricao || t.solucao ? `<dl>${t.descricao ? `<dt>Descrição</dt><dd>${h(t.descricao)}</dd>` : ''}${t.solucao ? `<dt>Solução</dt><dd>${h(t.solucao)}</dd>` : ''}</dl>` : ''}
+    ${t.pode || t.msgs.length ? `<div class="cvb"><button type="button" data-conv="${h(t.id)}">${t.msgs.length ? `Ver conversa (${t.msgs.length})` : 'Conversar com a Infravex'}</button>${temNova(t) ? '<span class="tag g-bad">nova resposta</span>' : ''}</div>` : ''}</article>`).join('');
 }
-const telaChamados = l => NOVO ? telaNovo(l) : `<div class="abrir"><button type="button" class="botao" data-novo>+ Abrir chamado</button></div>${ENVIADO ? '<p class="certo" role="status">Chamado enviado. A Infravex já foi avisada e o número aparece aqui em breve.</p>' : ''}<div class="filtros">${[['abertos', 'Em aberto'], ['resolvidos', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${k === FILT}">${t}</button>`).join('')}<input id="busca" type="search" placeholder="Buscar por número ou assunto" aria-label="Buscar chamado" value="${h(BUSCA)}"></div><div id="lista">${listaChamados(l)}</div><p class="sub">Mostra os chamados em aberto e os dos últimos 12 meses.</p>`;
+const telaChamados = l => NOVO ? telaNovo(l) : chConv(l) ? telaConversa(l, chConv(l)) : `<div class="abrir"><button type="button" class="botao" data-novo>+ Abrir chamado</button></div>${ENVIADO ? '<p class="certo" role="status">Chamado enviado. A Infravex já foi avisada e o número aparece aqui em breve.' + (ENVIADO === true ? '' : ' Mas faltaram fotos: ' + h(ENVIADO) + ' Envie de novo pela conversa do chamado.') + '</p>' : ''}<div class="filtros">${[['abertos', 'Em aberto'], ['resolvidos', 'Resolvidos'], ['todos', 'Todos']].map(([k, t]) => `<button type="button" data-f="${k}" aria-pressed="${k === FILT}">${t}</button>`).join('')}<input id="busca" type="search" placeholder="Buscar por número ou assunto" aria-label="Buscar chamado" value="${h(BUSCA)}"></div><div id="lista">${listaChamados(l)}</div><p class="sub">Mostra os chamados em aberto e os dos últimos 12 meses.</p>`;
 
 /* ---------- abrir chamado ---------- */
 const CATS = ['Rede / Internet', 'Wi-Fi', 'Equipamentos', 'Impressoras', 'Sistema / PDV', 'Usuários / Acessos', 'Backup', 'Firewall / Segurança', 'Outros'];
 let NOVO = null, ENVIADO = false; // rascunho fica na memória: não se perde se a sessão vencer
 const novoRef = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
-function abrirNovo() { ABA = 'chamados'; ENVIADO = false; NOVO = NOVO || { ref: novoRef(), titulo: '', categoria: '', texto: '', contato: '', parada: false }; desenhar(); window.scrollTo(0, 0); const t = $('#n-tit'); if (t) t.focus(); }
+function abrirNovo() { ABA = 'chamados'; ENVIADO = false; CONV = null; NOVO = NOVO || { ref: novoRef(), fotos: [], titulo: '', categoria: '', texto: '', contato: '', parada: false }; desenhar(); window.scrollTo(0, 0); const t = $('#n-tit'); if (t) t.focus(); }
 function telaNovo(l) {
   const n = NOVO;
   return `<form class="card novo" novalidate><h2>Abrir chamado</h2><p class="sub">${h(nomeLoja(l))}</p>
@@ -252,14 +255,16 @@ function telaNovo(l) {
     <label>O que está acontecendo?<textarea id="n-tex" maxlength="2000" rows="5" placeholder="Desde quando, em qual equipamento e se aparece alguma mensagem">${h(n.texto)}</textarea></label>
     <label>Com quem falar na loja (opcional)<input type="text" id="n-con" maxlength="80" value="${h(n.contato)}" placeholder="Nome e telefone"></label>
     <label class="marca"><input type="checkbox" id="n-par" ${n.parada ? 'checked' : ''}> <span><b>A loja está parada</b><br>Marque só se não dá para vender ou atender.</span></label>
+    ${campoFotos()}
     <p class="sub">Não escreva senhas aqui.</p><p class="aviso" role="alert"></p>
     <div class="acoes"><button type="submit" class="botao">Enviar chamado</button><button type="button" id="n-can">Cancelar</button></div></form>`;
 }
 function ligarNovo(l) {
   const f = $('.novo'); if (!f) return;
   const av = $('.novo .aviso'), b = $('.novo .botao');
-  f.oninput = () => { NOVO.titulo = $('#n-tit').value; NOVO.categoria = $('#n-cat').value; NOVO.texto = $('#n-tex').value; NOVO.contato = $('#n-con').value; NOVO.parada = $('#n-par').checked; };
-  $('#n-can').onclick = () => { if ((NOVO.titulo || NOVO.texto) && !confirm('Descartar este chamado?')) return; NOVO = null; desenhar(); };
+  ligarFotos(NOVO.fotos, av, 4);
+  f.oninput = () => { if (!NOVO) return; NOVO.titulo = $('#n-tit').value; NOVO.categoria = $('#n-cat').value; NOVO.texto = $('#n-tex').value; NOVO.contato = $('#n-con').value; NOVO.parada = $('#n-par').checked; };
+  $('#n-can').onclick = () => { if ((NOVO.titulo || NOVO.texto || NOVO.fotos.length) && !confirm('Descartar este chamado?')) return; NOVO = null; desenhar(); };
   f.onsubmit = async ev => {
     ev.preventDefault(); f.oninput();
     const n = NOVO;
@@ -268,8 +273,11 @@ function ligarNovo(l) {
     if (n.texto.trim().length < 5) { av.textContent = 'Conte o que está acontecendo.'; $('#n-tex').focus(); return; }
     b.disabled = true; b.textContent = 'Enviando…'; av.textContent = '';
     try {
-      await pedir('abrirChamado', { ref: n.ref, loja: l.id, titulo: n.titulo, categoria: n.categoria, texto: n.texto, contato: n.contato, parada: n.parada });
-      NOVO = null; ENVIADO = true; FILT = 'abertos'; BUSCA = '';
+      const ab = await pedir('abrirChamado', { ref: n.ref, loja: l.id, titulo: n.titulo, categoria: n.categoria, texto: n.texto, contato: n.contato, parada: n.parada });
+      let falta = '';
+      while (n.fotos.length) { b.textContent = 'Enviando fotos…';
+        try { await pedir('enviarMensagem', { ref: n.fotos[0].ref, t: ab.id, texto: '', foto: n.fotos[0].b }); n.fotos.shift(); } catch (e) { if (e.message === 'sessao') return; falta = erroTxt(e, 'Não foi possível enviar todas as fotos.'); break; } }
+      NOVO = null; ENVIADO = falta || true; FILT = 'abertos'; BUSCA = '';
       try { await carregar(); } catch (e) { if (e.message === 'sessao') return; }
       desenhar(); window.scrollTo(0, 0); return;
     } catch (e) {
@@ -277,6 +285,90 @@ function ligarNovo(l) {
       av.textContent = /^msg:/.test(e.message) ? e.message.slice(4) : e.message === 'limite' ? 'Muitos pedidos seguidos. Aguarde um minuto e tente de novo.' : 'Não foi possível enviar agora. Tente de novo: o chamado não será duplicado.';
     }
     b.disabled = false; b.textContent = 'Enviar chamado';
+  };
+}
+
+/* ---------- fotos ---------- */
+// Reduz e grava como JPEG novo: fica leve e perde os dados escondidos do arquivo (local, aparelho). O servidor confere de novo.
+async function fotoReduzir(f) {
+  let im; try { im = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { throw new Error('msg:Não foi possível abrir esta imagem. Use uma foto JPG ou PNG.'); }
+  try {
+    for (const [lado, q] of [[1600, .8], [1400, .7], [1200, .6], [1000, .5], [800, .45]]) {
+      const k = Math.min(1, lado / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+      const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+      const b = c.toDataURL('image/jpeg', q).split(',')[1]; if (b && b.length <= 340000) return b;
+    }
+  } finally { im.close(); }
+  throw new Error('msg:Esta foto é grande demais.');
+}
+const fotoUrl = b64 => URL.createObjectURL(new Blob([Uint8Array.from(atob(b64), c => c.charCodeAt(0))], { type: 'image/jpeg' }));
+const FOTOS = new Map();
+const erroTxt = (e, padrao) => /^msg:/.test(e.message) ? e.message.slice(4) : e.message === 'limite' ? 'Muitos pedidos seguidos. Aguarde um minuto e tente de novo.' : padrao;
+/* escolher fotos: guarda em "lista" ({ ref, b, u }) */
+const campoFotos = () => `<div class="fotos"></div><label class="anexar">Adicionar foto<input type="file" class="arqs" accept="image/jpeg,image/png,image/webp" multiple></label>`;
+function ligarFotos(lista, av, max) {
+  const cx = $('.fotos'), inp = $('.arqs');
+  const pinta = () => { cx.innerHTML = lista.map((f, i) => `<span><img alt="Foto ${i + 1}" src="${f.u}"><button type="button" data-r="${i}" aria-label="Remover foto ${i + 1}">✕</button></span>`).join('');
+    cx.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { URL.revokeObjectURL(lista[+b.dataset.r].u); lista.splice(+b.dataset.r, 1); pinta(); }); };
+  inp.onchange = async () => { const fs = [...inp.files]; inp.value = '';
+    for (const f of fs) { if (lista.length >= max) { av.textContent = `No máximo ${max} fotos por vez.`; break; }
+      try { av.textContent = 'Preparando a foto…'; const b = await fotoReduzir(f); lista.push({ ref: novoRef(), b, u: fotoUrl(b) }); av.textContent = ''; if (cx.isConnected) pinta(); } catch (e) { av.textContent = erroTxt(e, 'Não foi possível usar esta foto.'); } } };
+  pinta(); return pinta;
+}
+function fotoGrande(u) {
+  const d = document.createElement('div'); d.className = 'grande'; d.innerHTML = '<img alt="Foto da conversa"><button type="button">Fechar</button>'; d.querySelector('img').src = u;
+  const f = () => { d.remove(); document.removeEventListener('keydown', k); }, k = e => { if (e.key === 'Escape') f(); };
+  d.onclick = f; document.addEventListener('keydown', k); document.body.appendChild(d); d.querySelector('button').focus();
+}
+
+/* ---------- conversa no chamado ---------- */
+const CV = 'infravex-cliente-vistas';
+let CONV = null; // { t, texto, ref, fotos }
+const vistas = () => { try { return JSON.parse(localStorage.getItem(CV)) || {}; } catch (e) { return {}; } };
+const ultima = t => t.msgs.filter(m => m.de === 'e').reduce((a, m) => m.em > a ? m.em : a, '');
+const temNova = t => ultima(t) > (vistas()[t.id] || '');
+function marcarVista(t) { const u = ultima(t); if (u && temNova(t)) { const v = vistas(); v[t.id] = u; try { localStorage.setItem(CV, JSON.stringify(Object.fromEntries(Object.entries(v).slice(-300)))); } catch (e) {} } }
+const chConv = l => CONV && l.chamados.find(t => t.id === CONV.t);
+function abrirConversa(id) { ABA = 'chamados'; NOVO = null; ENVIADO = false; CONV = { t: id, texto: '', ref: novoRef(), fotos: [] }; desenhar(); window.scrollTo(0, 0); }
+const msgsHtml = t => t.msgs.length ? t.msgs.map(m => `<div class="msg ${m.de === 'c' ? 'eu' : ''}"><span class="q">${h(m.nome)} • ${dt(m.em)}</span>${m.texto ? `<span class="tx">${h(m.texto)}</span>` : ''}${m.foto ? `<button type="button" class="ft" data-foto="${h(m.id)}">Carregando a foto…</button>` : ''}</div>`).join('') : '<p class="sub">Nenhuma mensagem ainda. Escreva abaixo para falar com a Infravex sobre este chamado.</p>';
+function telaConversa(l, t) {
+  return `<section class="card conversa"><button type="button" id="cv-volta">‹ Voltar aos chamados</button><h2>${t.num ? '#' + h(t.num) + ' ' : ''}${h(t.titulo)}</h2><p class="sub"><span class="tag g-${stCls(t.status)}">${h(t.status)}</span> Aberto em ${dt(t.abertura)}</p>
+    <div class="msgs" tabindex="0" aria-label="Mensagens">${msgsHtml(t)}</div>
+    ${t.pode ? `<form novalidate><label>Sua mensagem<textarea id="cv-tx" maxlength="2000" rows="3">${h(CONV.texto)}</textarea></label>${campoFotos()}<p class="sub">Não escreva senhas aqui.</p><p class="aviso" role="alert"></p><div class="acoes"><button type="submit" class="botao">Enviar</button></div></form>` : '<p class="sub">Este chamado foi encerrado. Se precisar, abra um novo chamado.</p>'}</section>`;
+}
+function verFotos(t) {
+  $$('.msgs [data-foto]').forEach(b => { const id = b.dataset.foto;
+    const mostra = u => { b.innerHTML = '<img alt="Foto enviada">'; b.firstChild.onload = () => { const c = b.closest('.msgs'); if (c && !c.dataset.solto) c.scrollTop = c.scrollHeight; }; b.firstChild.src = u; b.onclick = () => fotoGrande(u); };
+    const falha = () => { b.textContent = 'Ver foto'; b.onclick = busca; };
+    const busca = () => { b.textContent = 'Carregando a foto…'; b.onclick = null; if (!FOTOS.has(id)) FOTOS.set(id, pedir('fotoMensagem', { t: t.id, m: id }).then(fotoUrl)); FOTOS.get(id).then(mostra).catch(() => { FOTOS.delete(id); falha(); }); };
+    if (FOTOS.has(id) || [...$$('.msgs [data-foto]')].slice(-8).includes(b)) busca(); else falha(); });
+}
+function pintarMsgs(t) { const m = $('.msgs'); if (!m) return; delete m.dataset.solto; m.innerHTML = msgsHtml(t); m.scrollTop = m.scrollHeight; verFotos(t); marcarVista(t); }
+async function atualizarConversa() {
+  const l = D && D.lojas.find(x => x.id === LOJA), t = l && chConv(l); if (!t) return;
+  try { const r = await pedir('mensagens', { t: t.id }); if (!CONV || CONV.t !== t.id) return; const mudou = r.msgs.map(m => m.id).join() !== t.msgs.map(m => m.id).join(); t.msgs = r.msgs; if (t.pode !== r.pode) { t.pode = r.pode; desenhar(); } else if (mudou) pintarMsgs(t); } catch (e) {}
+}
+function ligarConversa(l) {
+  const t = chConv(l); if (!t || !$('.conversa')) return;
+  $('#cv-volta').onclick = () => { if (CONV && (CONV.texto.trim() || CONV.fotos.length) && !confirm('Descartar a mensagem que você não enviou?')) return; CONV = null; desenhar(); };
+  const m = $('.msgs'); m.onwheel = m.ontouchmove = () => { m.dataset.solto = 1; }; m.scrollTop = m.scrollHeight; verFotos(t); marcarVista(t);
+  const f = $('.conversa form'); if (!f) return;
+  const av = $('.conversa .aviso'), b = $('.conversa .botao'), pinta = ligarFotos(CONV.fotos, av, 4), c = CONV;
+  $('#cv-tx').oninput = () => { c.texto = $('#cv-tx').value; };
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    if (!c.texto.trim() && !c.fotos.length) { av.textContent = 'Escreva uma mensagem ou escolha uma foto.'; return; }
+    b.disabled = true; b.textContent = 'Enviando…'; av.textContent = '';
+    try {
+      // a primeira foto leva o texto; cada envio tem um código próprio, então tentar de novo não duplica
+      do {
+        const ft = c.fotos[0], r = await pedir('enviarMensagem', { ref: ft ? ft.ref : c.ref, t: t.id, texto: c.texto, ...(ft ? { foto: ft.b } : {}) });
+        t.msgs = r.msgs; c.texto = ''; c.ref = novoRef();
+        if (ft) { FOTOS.set(r.id, Promise.resolve(ft.u)); c.fotos.shift(); }
+        if (CONV === c && f.isConnected) { $('#cv-tx').value = ''; pinta(); pintarMsgs(t); }
+      } while (c.fotos.length);
+    } catch (e) { if (e.message === 'sessao') return; av.textContent = erroTxt(e, 'Não foi possível enviar agora. Tente de novo: a mensagem não será duplicada.'); }
+    b.disabled = false; b.textContent = 'Enviar';
   };
 }
 
@@ -289,6 +381,7 @@ function telaVisitas(l) {
     <section class="card"><h2>Visitas realizadas</h2>${f.length ? `<ul class="mini">${f.map(v => `<li><span><b>${v.data ? h(diaV(v.data)) : 'Mês de ' + h(comp(v.comp))}</b>${v.itens.map(i => `<br>${h(i)}`).join('')}</span><span>${h(v.tipo)}</span></li>`).join('')}</ul>` : '<p class="sub">Nenhuma visita registrada nos últimos 12 meses.</p>'}</section></div>`;
 }
 
+const ligarLista = () => $$('[data-conv]').forEach(b => b.onclick = () => abrirConversa(b.dataset.conv));
 function desenhar() {  const y = window.scrollY, l = D.lojas.find(x => x.id === LOJA), varias = D.lojas.length > 1;
   const tel = String(D.contato.telefone || '').replace(/\D/g, ''), em = D.contato.email;
   let corpo;
@@ -303,15 +396,16 @@ function desenhar() {  const y = window.scrollY, l = D.lojas.find(x => x.id === 
   raiz.innerHTML = `<header class="topo"><div class="dentro">${LOGO}<span class="quem">${h(D.nome)}</span><button type="button" id="sair">Sair</button></div></header>
    <main>${FALHA ? `<p class="erro" role="status">${h(FALHA)}</p>` : ''}${corpo}</main>
    <footer>${tel || em ? 'Precisa de ajuda? ' : ''}${tel.length >= 10 ? `<a href="https://wa.me/55${tel}" target="_blank" rel="noopener noreferrer">Fale com a Infravex no WhatsApp</a>` : ''}${tel.length >= 10 && em ? ' ou ' : ''}${em ? `<a href="mailto:${h(em)}">${h(em)}</a>` : ''}</footer>`;
-  $('#sair').onclick = () => { enviar({ sess: sessao(), fn: 'sair', args: [] }).catch(() => {}); sairLocal(); D = null; LOJA = ''; ABA = 'resumo'; NOVO = null; ENVIADO = false; telaLogin(); };
+  $('#sair').onclick = () => { enviar({ sess: sessao(), fn: 'sair', args: [] }).catch(() => {}); sairLocal(); D = null; LOJA = ''; ABA = 'resumo'; NOVO = null; CONV = null; ENVIADO = false; FOTOS.forEach(p => p.then(u => URL.revokeObjectURL(u)).catch(() => {})); FOTOS.clear(); telaLogin(); };
   $$('[data-loja]').forEach(b => b.onclick = () => { LOJA = b.dataset.loja; ABA = 'resumo'; desenhar(); window.scrollTo(0, 0); });
-  if ($('#sel')) $('#sel').onchange = e => { LOJA = e.target.value; desenhar(); window.scrollTo(0, 0); };
-  $$('[data-aba]').forEach(b => b.onclick = () => { ABA = b.dataset.aba; ENVIADO = false; desenhar(); });
+  if ($('#sel')) $('#sel').onchange = e => { CONV = null; LOJA = e.target.value; desenhar(); window.scrollTo(0, 0); };
+  $$('[data-aba]').forEach(b => b.onclick = () => { if (CONV && (CONV.texto.trim() || CONV.fotos.length) && !confirm('Descartar a mensagem que você não enviou?')) return; CONV = null; ABA = b.dataset.aba; ENVIADO = false; desenhar(); });
   $$('[data-novo]').forEach(b => b.onclick = abrirNovo);
-  if (l) ligarNovo(l);
+  if (l) { ligarNovo(l); ligarConversa(l); }
   $$('[data-per]').forEach(b => b.onclick = () => { PER = b.dataset.per; desenhar(); });
   $$('[data-f]').forEach(b => b.onclick = () => { FILT = b.dataset.f; desenhar(); });
-  if ($('#busca')) $('#busca').oninput = e => { BUSCA = e.target.value; $('#lista').innerHTML = listaChamados(l); };
+  if ($('#busca')) $('#busca').oninput = e => { BUSCA = e.target.value; $('#lista').innerHTML = listaChamados(l); ligarLista(); };
+  ligarLista();
   $$('.graf').forEach(g => grafico(g, l, g.dataset.g));
   window.scrollTo(0, y);
 }

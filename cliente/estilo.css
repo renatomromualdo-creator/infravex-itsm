@@ -144,3 +144,32 @@ main .botao:disabled{opacity:.6}
 .acoes button{margin-left:0}
 .acoes #n-can{border:1px solid var(--line);background:#fff;border-radius:10px;padding:10px 16px}
 @media (max-width:520px){.abas{gap:0}.abas button{padding:10px 8px;font-size:14px;flex:1}}
+
+/* conversa e fotos */
+.cvb{display:flex;gap:10px;align-items:center;margin-top:10px}
+.cvb button,.anexar,#cv-volta{border:1px solid #c5cddd;background:#fff;border-radius:10px;padding:8px 14px;font-size:14px;font-weight:600;color:var(--brand)}
+.certo button{border:0;background:none;padding:0;color:inherit;font-weight:600;text-decoration:underline;text-align:left}
+.conversa{max-width:760px}
+.conversa h2{margin:14px 0 4px;font-size:18px;overflow-wrap:anywhere}
+.msgs{display:flex;flex-direction:column;gap:8px;max-height:55vh;overflow:auto;margin:14px 0;padding:12px;background:var(--bg);border-radius:12px}
+.msg{align-self:flex-start;max-width:86%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14.5px}
+.msg.eu{align-self:flex-end;background:#e3effe;border-color:#bcd7fb}
+.msg .q{display:block;font-size:12.5px;color:var(--muted)}
+.msg .tx{display:block;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg .ft{display:block;border:0;background:none;padding:0;margin-top:6px;color:var(--brand);font-size:13.5px}
+.msg .ft img{display:block;max-width:100%;max-height:220px;border-radius:8px}
+.conversa form label:first-child{display:block;font-weight:600;font-size:14px}
+.conversa textarea{display:block;width:100%;margin-top:5px;padding:10px 12px;border:1px solid #c5cddd;border-radius:10px;font:inherit;font-size:16px;font-weight:400;color:inherit;resize:vertical}
+.conversa .aviso{color:var(--bad);min-height:21px;margin:8px 0;font-weight:600;font-size:14px}
+.conversa .sub{margin-top:10px}
+.anexar,.novo label.anexar{display:inline-block;margin-top:12px;cursor:pointer;font-weight:600}
+.anexar .arqs{position:absolute;width:1px;height:1px;opacity:0}
+.anexar:focus-within{outline:3px solid #7ab6ff;outline-offset:2px}
+.fotos{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.fotos:empty{display:none}
+.fotos span{position:relative}
+.fotos img{display:block;height:76px;border-radius:8px}
+.fotos button{position:absolute;top:3px;right:3px;border:0;border-radius:99px;width:26px;height:26px;background:rgba(6,11,36,.8);color:#fff;font-size:13px}
+.grande{position:fixed;inset:0;z-index:20;background:rgba(6,11,36,.93);display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:16px}
+.grande img{max-width:100%;max-height:calc(100vh - 90px);object-fit:contain}
+.grande button{border:0;border-radius:10px;background:#fff;padding:10px 20px;font-weight:600}
