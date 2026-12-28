@@ -66,6 +66,19 @@ tr:last-child td{border-bottom:0}
 .link{color:var(--brand);cursor:pointer;text-decoration:underline}
 .rec-row{display:grid;grid-template-columns:1fr 160px;gap:10px;align-items:center;margin-bottom:6px}
 .hint{font-size:12px;color:var(--muted);margin-top:4px}
+.cv{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 16px;background:#f8fafc}
+.cv summary{cursor:pointer;font-weight:600}
+.cv-l{max-height:300px;overflow:auto;margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.cv-m{align-self:flex-start;max-width:85%;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:14px}
+.cv-m.eu{align-self:flex-end;background:#e6f1ff;border-color:#bfdcff}
+.cv-q{font-size:12px;color:var(--muted);margin-bottom:2px}
+.cv-t{white-space:pre-wrap;overflow-wrap:anywhere}
+.cv-m img{display:block;max-width:100%;max-height:200px;min-height:40px;border-radius:8px;margin-top:6px;cursor:zoom-in}
+.cv-f{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.cv-f span{position:relative}.cv-f img{height:64px;border-radius:8px;display:block}.cv-f button{position:absolute;top:2px;right:2px;padding:1px 6px}
+.cv textarea{min-height:58px;margin-top:10px;background:#fff}
+.cv-b{display:flex;gap:10px;align-items:center;margin-top:8px}
+.foto-g{position:fixed;inset:0;background:rgba(5,9,25,.92);z-index:200;display:flex;flex-direction:column;gap:12px;align-items:center;justify-content:center;padding:16px;cursor:zoom-out}
+.foto-g img{max-width:100%;max-height:calc(100vh - 90px);object-fit:contain}
 
 /* ===== VISUAL 2 (dez/2026) ===== */
 :root{--bg:#f4f6fb;--line:#e6eaf2;--muted:#667085;--ink:#0b1328;--sh:0 1px 2px rgba(16,24,40,.04),0 2px 8px rgba(16,24,40,.05)}
@@ -592,14 +605,15 @@ function save(auto){
 async function push(){
   pending=null;
   if(saving){pending=setTimeout(push,500);return}
-  saving=true;dirty=false;const man=manual;manual=false;
+  saving=true;dirty=false;const man=manual,indo=MSGP.slice();manual=false;
   try{
     const r=await gs('salvar',JSON.stringify(S),VER);
     if(r.conflito){
-      S=JSON.parse(r.dados);VER=S._ver||0;cache();if(man||PED_TELAS.includes(VIEW))rerender();setSync('Atualizado','ok');
+      S=JSON.parse(r.dados);VER=S._ver||0;if(convRepor())dirty=true;cache();if(man||PED_TELAS.includes(VIEW))rerender();setSync('Atualizado','ok');
       if(man)alert('Os dados foram alterados em outro aparelho. A tela foi atualizada com a versão mais recente. Confira e refaça a última alteração, se necessário.');
     }else{
       VER=r.ver;S._ver=VER;cache();setSync('Salvo no Drive','ok');
+      if(indo.length){MSGP=MSGP.filter(x=>!indo.includes(x));if(window._convAberta&&document.querySelector('#cv-l'))window._convAberta()}
       clearTimeout(window._mir);window._mir=setTimeout(()=>gs('espelharPlanilha').catch(()=>{}),5000);
     }
   }catch(e){dirty=true;manual=manual||man;setSync('Erro ao salvar – tentando de novo','bad');clearTimeout(pending);if(e.message!=='sessao')pending=setTimeout(push,10000)}
@@ -764,7 +778,7 @@ VIEWS.dashboard=()=>{
   $('#main').innerHTML=`
   <div class="dash-hd"><div class="pg-hd" style="margin:0"><div><div class="eyebrow">Dashboard • ${h(compLongo(COMP))}</div><h1 class="page">${saudacao()}, ${h(S.config.usuario||'Renato')} 👋</h1><p class="sub">${h(hojeLongo())} • ${rows.length} loja${rows.length===1?'':'s'} acompanhada${rows.length===1?'':'s'}</p></div><div class="spacer"></div>
     <label class="comp-pill" style="margin:0">Competência ${compSelect()}</label><button class="btn primary" onclick="editChamado()">+ Novo chamado</button></div>
-    <div class="chips" id="dash-chips">${pedNovos().length?`<a class="chip c-r" data-go="chamados">${pedNovos().length} chamado${pedNovos().length===1?'':'s'} de cliente para atender</a>`:''}${foraSla.length?`<a class="chip c-r" data-go="chamados">${foraSla.length} chamado${foraSla.length===1?'':'s'} fora do SLA</a>`:''}${semFech.length?`<a class="chip c-y" data-go="fechamento">${semFech.length} fechamento${semFech.length===1?'':'s'} pendente${semFech.length===1?'':'s'}</a>`:''}<span id="chip-fj"></span>${!foraSla.length&&!semFech.length&&!pedNovos().length?'<span class="chip c-g" id="chip-ok">Tudo em dia</span>':''}</div></div>
+    <div class="chips" id="dash-chips">${convChamados().length===1?`<a class="chip c-r" onclick="editChamado('${convChamados()[0].id}')">Mensagem de cliente no chamado #${convChamados()[0].num}</a>`:convChamados().length?`<a class="chip c-r" data-go="chamados">${convChamados().length} chamados com mensagem de cliente</a>`:''}${pedNovos().length?`<a class="chip c-r" data-go="chamados">${pedNovos().length} chamado${pedNovos().length===1?'':'s'} de cliente para atender</a>`:''}${foraSla.length?`<a class="chip c-r" data-go="chamados">${foraSla.length} chamado${foraSla.length===1?'':'s'} fora do SLA</a>`:''}${semFech.length?`<a class="chip c-y" data-go="fechamento">${semFech.length} fechamento${semFech.length===1?'':'s'} pendente${semFech.length===1?'':'s'}</a>`:''}<span id="chip-fj"></span>${!foraSla.length&&!semFech.length&&!pedNovos().length&&!convChamados().length?'<span class="chip c-g" id="chip-ok">Tudo em dia</span>':''}</div></div>
   <div class="grid g5">
     ${kpi(rows.length,'Lojas atendidas',S.clientes.filter(c=>!c.parceiro&&!c.teste).length+' cliente(s)','loja')}
     ${kpi(tot('abertos'),'Atendimentos',tot('resolvidos')+' resolvidos no mês','atend','vio')}
@@ -863,7 +877,7 @@ VIEWS.chamados=()=>{
     <span class="muted" style="font-size:13px">${list.length} chamado${list.length===1?'':'s'}</span>
   </div>
   <div class="card" style="padding:4px 8px">${list.length?`<table class="resp"><tr><th>#</th><th>Chamado</th><th>Loja</th><th>Tipo / Categoria</th><th>Prioridade</th><th>Status</th><th>SLA</th><th>Tempo</th></tr>
-  ${list.map(t=>`<tr><td class="hm">${t.num}</td><td class="full"><a class="link" onclick="editChamado('${t.id}')"><span class="ml">#${t.num} </span>${h(t.titulo)}</a><div class="muted" style="font-size:12px">${fmtDT(t.abertura)} • ${h(t.canal)} • ${h(t.tipo)}${t.cobravel?' (cobrável)':''}</div></td><td class="full">${h(lojaNome(t.lojaId))}</td><td class="muted">${ehIncidente(t)?'<span class="tag t-warn">Incidente</span>':'<span class="tag t-b">Solicitação</span>'} ${h(t.categoria)}</td><td>${tagPrio(t.prioridade)}</td><td>${tagStatus(t.status)}</td><td>${tagSla(t)}</td><td><span class="ml">Tempo: </span>${fmtMin(t.minutos)}</td></tr>`).join('')}</table>`:'<div class="empty">Nenhum chamado encontrado.</div>'}</div>`;
+  ${list.map(t=>`<tr><td class="hm">${t.num}</td><td class="full"><a class="link" onclick="editChamado('${t.id}')"><span class="ml">#${t.num} </span>${h(t.titulo)}</a>${tagConv(t)}<div class="muted" style="font-size:12px">${fmtDT(t.abertura)} • ${h(t.canal)} • ${h(t.tipo)}${t.cobravel?' (cobrável)':''}</div></td><td class="full">${h(lojaNome(t.lojaId))}</td><td class="muted">${ehIncidente(t)?'<span class="tag t-warn">Incidente</span>':'<span class="tag t-b">Solicitação</span>'} ${h(t.categoria)}</td><td>${tagPrio(t.prioridade)}</td><td>${tagStatus(t.status)}</td><td>${tagSla(t)}</td><td><span class="ml">Tempo: </span>${fmtMin(t.minutos)}</td></tr>`).join('')}</table>`:'<div class="empty">Nenhum chamado encontrado.</div>'}</div>`;
   $('#f-st').value=FILT.status;
   $('#f-loja').onchange=e=>{FILT.loja=e.target.value;VIEWS.chamados()};
   $('#f-st').onchange=e=>{FILT.status=e.target.value;VIEWS.chamados()};
@@ -878,7 +892,7 @@ function editChamado(id,pre){
   if(!lojasOp().length){alert('Cadastre primeiro um cliente e uma loja.');return go('clientes')}
   const t=S.chamados.find(x=>x.id===id)||{lojaId:FILT.loja||lojasOp()[0].id,natureza:'Solicitação',categoria:'Outros',prioridade:'Média',status:'Aberto',canal:'WhatsApp',abertura:nowLocal(),tipo:'Remoto',minutos:'',...(pre||{})};
   const sel=(idv,arr,v)=>`<select id="${idv}">${arr.map(o=>`<option ${o===v?'selected':''}>${o}</option>`).join('')}</select>`;
-  modal(id?`Chamado #${t.num}`:'Novo chamado',`
+  modal(id?`Chamado #${t.num}`:'Novo chamado',`${id?convCaixa(t):''}
   <div class="grid g2">
     <div style="grid-column:1/-1"><label>Título</label><input id="c-tit" value="${h(t.titulo)}" placeholder="Ex.: Impressora da cozinha sem imprimir"></div>
     <div><label>Loja</label><select id="c-loja">${lojaOptions(t.lojaId)}</select></div>
@@ -899,6 +913,9 @@ function editChamado(id,pre){
   </div>
   ${id?`<div style="margin-top:14px"><button class="btn sm danger" id="c-del">Excluir chamado</button></div>`:''}`,()=>{
     if(!val('c-tit')){alert('Informe o título.');return false}
+    if($('#cv-tx')&&($('#cv-tx').value.trim()||$('#cv-f').innerHTML)&&!confirm('A mensagem ao cliente ainda não foi enviada. Salvar o chamado sem enviar?'))return false;
+    const at=id?S.chamados.find(x=>x.id===id):t;if(!at){alert('Este chamado foi excluído em outro aparelho.');return false}
+    if(id&&val('c-loja')!==at.lojaId&&convLista(at).length&&!confirm('Este chamado tem conversa com o cliente. Se mudar de loja, a conversa deixa de aparecer. Mudar mesmo assim?'))return false;
     const n={...t,titulo:val('c-tit'),lojaId:val('c-loja'),natureza:val('c-nat'),categoria:val('c-cat'),prioridade:val('c-pri'),status:val('c-st'),canal:val('c-can'),tipo:val('c-tipo'),cobravel:val('c-cob'),abertura:val('c-ab'),resolucao:val('c-res'),descricao:val('c-desc'),solucao:val('c-sol'),visivelCliente:$('#c-vis').checked,minutos:+val('c-min')||0};
     if(n.status==='Resolvido'&&!n.resolucao)n.resolucao=nowLocal();
     if(n.status!=='Resolvido')n.resolucao='';
@@ -914,13 +931,14 @@ function editChamado(id,pre){
     if(avLiga(n.lojaId)&&cAv)n.avisar=cAv.checked;
     if(!id&&avRec(n.abertura))n.avisoR=ag;
     if(n.status==='Resolvido'&&!jaRes)n.avisoF=avRec(n.resolucao)?ag:'';
-    if(!id){n.id=uid();n.num=++S.seq;S.chamados.push(n)}else Object.assign(t,n);
+    if(id){n.msgs=at.msgs;n.msgLida=at.msgLida}
+    if(!id){n.id=uid();n.num=++S.seq;S.chamados.push(n)}else Object.assign(at,n);
     save();VIEWS[VIEW]();
   });
   let avSim=t.avisar!==undefined?t.avisar===true:t.status!=='Resolvido';
   const avBox=()=>{const l=loja($('#c-loja').value),c=$('#c-av');if(c)avSim=c.checked;
-    $('#c-av-box').innerHTML=avLiga(l&&l.id)?`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-av" style="width:auto" ${avSim?'checked':''}> Avisar o cliente por e-mail quando o chamado for recebido e resolvido</label><div class="hint">Vai para ${h(l.avisoMail)}, alguns minutos depois de salvar. A solução só aparece no e-mail se estiver marcada para mostrar ao cliente.</div>`:'<div class="hint">✉ Avisos por e-mail desligados nesta loja. Para ligar: Clientes e lojas → editar a loja.</div>'};
-  avBox();$('#c-loja').onchange=avBox;
+    $('#c-av-box').innerHTML=avLiga(l&&l.id)?`<label style="display:flex;gap:6px;align-items:center;font-weight:400"><input type="checkbox" id="c-av" style="width:auto" ${avSim?'checked':''}> Avisar o cliente por e-mail quando o chamado for recebido, respondido na conversa e resolvido</label><div class="hint">Vai para ${h(l.avisoMail)}, alguns minutos depois de salvar. A solução só aparece no e-mail se estiver marcada para mostrar ao cliente.</div>`:'<div class="hint">✉ Avisos por e-mail desligados nesta loja. Para ligar: Clientes e lojas → editar a loja.</div>'};
+  avBox();$('#c-loja').onchange=avBox;if(id)convLigar(id);
   $('#c-st').onchange=e=>{$('#c-pz-box').style.display=AGUARD(e.target.value)?'':'none'};
   const pzRow=(i,f)=>{const d=document.createElement('div');d.className='pz-row';d.style.cssText='display:flex;gap:6px;align-items:center;margin-bottom:6px';d.innerHTML='<input type="datetime-local" class="pz-i" style="flex:1"><span>até</span><input type="datetime-local" class="pz-f" style="flex:1"><button type="button" class="btn sm" title="Remover período">✕</button>';d.querySelector('.pz-i').value=i||'';d.querySelector('.pz-f').value=f||'';d.querySelector('button').onclick=()=>d.remove();$('#c-pzl').appendChild(d)};
   (t.pausas||[]).filter(p=>p.fim).forEach(p=>pzRow(p.ini,p.fim));
@@ -935,6 +953,82 @@ function exportCSV(){
 }
 function download(name,content,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type}));a.download=name;a.click()}
 
+/* ================== CONVERSA COM O CLIENTE (dentro do chamado) ==================
+   As suas mensagens ficam no chamado (t.msgs). As do cliente vêm do servidor (CONV.msgs) e nunca são gravadas aqui. */
+let CONV={msgs:[],acesso:[]},MSGP=[];const FOTOS=new Map(),_convAv=new Set();let _conv1=true;
+/* Reduz a foto e grava como JPEG novo: fica leve e perde os dados escondidos do arquivo (local, aparelho). */
+async function fotoReduzir(f){
+  let im;try{im=await createImageBitmap(f,{imageOrientation:'from-image'})}catch(e){throw new Error('Não foi possível abrir esta imagem. Use uma foto JPG ou PNG.')}
+  try{
+    for(const [lado,q] of [[1600,.8],[1400,.7],[1200,.6],[1000,.5],[800,.45]]){
+      const k=Math.min(1,lado/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*k));c.height=Math.max(1,Math.round(im.height*k));
+      const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);
+      const b=c.toDataURL('image/jpeg',q).split(',')[1];if(b&&b.length<=340000)return b;
+    }
+  }finally{im.close()}
+  throw new Error('Esta foto é grande demais.');
+}
+const fotoUrl=b64=>URL.createObjectURL(new Blob([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],{type:'image/jpeg'}));
+const convCli=t=>CONV.msgs.filter(m=>m.t===t.id&&m.l===t.lojaId);
+const convLista=t=>[...(t.msgs||[]).filter(m=>m.l===t.lojaId).map(m=>({...m,meu:true})),...convCli(t)].sort((a,b)=>String(a.em).localeCompare(String(b.em)));
+const convNovas=t=>convCli(t).filter(m=>m.em>(t.msgLida||'')).length;
+const tagConv=t=>{const n=convNovas(t),q=convLista(t).length;return n?` <span class="tag t-bad">💬 ${n} nova${n===1?'':'s'}</span>`:q?` <span class="muted" style="font-size:12px;white-space:nowrap">💬 ${q}</span>`:''};
+const convChamados=()=>S.chamados.filter(t=>!ehTeste(loja(t.lojaId))&&convNovas(t));
+/* conflito de gravação: repõe no chamado as mensagens que ainda não tinham sido salvas */
+function convRepor(){let r=false;MSGP=MSGP.filter(x=>S.chamados.some(t=>t.id===x.t));MSGP.forEach(x=>{const t=S.chamados.find(y=>y.id===x.t);t.msgs=t.msgs||[];if(!t.msgs.some(m=>m.id===x.m.id)){t.msgs.push(x.m);r=true}});return r}
+function convChegou(r){
+  CONV={msgs:Array.isArray(r.msgs)?r.msgs:[],acesso:r.acesso||[]};
+  const nv=CONV.msgs.filter(m=>!_convAv.has(m.id));nv.forEach(m=>_convAv.add(m.id));
+  const nl=nv.filter(m=>{const t=S.chamados.find(x=>x.id===m.t);return t&&m.em>(t.msgLida||'')});
+  if(nl.length&&!document.querySelector('#cv-l'))toast(nl.length===1?`Mensagem de cliente no chamado #${(S.chamados.find(x=>x.id===nl[0].t)||{}).num}`:`${nl.length} mensagens novas de clientes`,8000);
+  if(window._convAberta&&document.querySelector('#cv-l'))window._convAberta();
+  else if(!_conv1&&nl.length||_conv1&&CONV.msgs.length)convTela();
+  _conv1=false;
+}
+/* atualiza a tela de trás sem atrapalhar quem está digitando */
+function convTela(){const ae=document.activeElement;if((VIEW==='dashboard'||VIEW==='chamados')&&!$('#modal-root').innerHTML&&!(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)&&$('#main').contains(ae))){const y=window.scrollY;VIEWS[VIEW]();window.scrollTo(0,y)}}
+function convCaixa(t){
+  if(!REMOTE)return '';
+  const tem=convLista(t).length,ac=CONV.acesso.includes(t.lojaId);
+  if(!tem&&!ac)return '<div class="hint" style="margin:-6px 0 14px">💬 Para conversar com o cliente aqui, libere o acesso desta loja em Configurações → Acesso dos clientes.</div>';
+  return `<details class="cv" id="cv" ${tem?'open':''}><summary>💬 Conversa com o cliente <span id="cv-n"></span></summary><div id="cv-l" class="cv-l" tabindex="0" aria-label="Mensagens"></div>
+    ${ac?`<div id="cv-f" class="cv-f"></div><textarea id="cv-tx" maxlength="2000" rows="2" placeholder="Escreva para o cliente"></textarea>
+    <div class="cv-b"><label class="btn sm" style="margin:0;cursor:pointer">📷 Foto<input type="file" id="cv-ft" accept="image/jpeg,image/png,image/webp" multiple style="display:none"></label><span class="hint" id="cv-m" role="status" style="flex:1;margin:0">O cliente vê esta conversa. Não escreva senhas.</span><button type="button" class="btn primary sm" id="cv-e">Enviar</button></div>`:'<div class="hint">Ninguém desta loja tem acesso à área do cliente agora, então não dá para responder por aqui.</div>'}</details>`;
+}
+function convFoto(img,nome){
+  const p=FOTOS.get(nome)||gs('fotoChamado',nome).then(b=>{const u=fotoUrl(b);return u});FOTOS.set(nome,p);
+  p.then(u=>{img.onload=()=>{const c=img.closest('#cv-l');if(c&&!c.dataset.solto)c.scrollTop=c.scrollHeight};img.src=u;img.onclick=()=>fotoGrande(u)}).catch(()=>{FOTOS.delete(nome);img.replaceWith(Object.assign(document.createElement('span'),{className:'muted',textContent:'Não foi possível abrir a foto agora.'}))});
+}
+function fotoGrande(u){
+  const d=document.createElement('div');d.className='foto-g';d.innerHTML='<img alt="Foto da conversa"><button type="button" class="btn">Fechar</button>';d.querySelector('img').src=u;
+  const f=()=>{d.remove();document.removeEventListener('keydown',k,true)},k=e=>{if(e.key==='Escape'){e.stopPropagation();f()}};
+  d.onclick=f;document.addEventListener('keydown',k,true);document.body.appendChild(d);d.querySelector('button').focus();
+}
+function convLigar(id){
+  const q=s=>document.querySelector(s);if(!q('#cv'))return;
+  const cx=q('#cv-l'),ch=()=>S.chamados.find(x=>x.id===id);let fotos=[],marca='';cx.onwheel=cx.ontouchmove=()=>{cx.dataset.solto=1};
+  const pinta=()=>{const t=ch();if(!t||!cx.isConnected)return;
+    const l=convLista(t),k=l.map(m=>m.id+(MSGP.some(x=>x.m.id===m.id)?'*':'')).join();
+    if(k!==marca){marca=k;delete cx.dataset.solto;q('#cv-n').textContent=l.length?`(${l.length})`:'';
+      cx.innerHTML=l.length?l.map(m=>`<div class="cv-m ${m.meu?'eu':''}"><div class="cv-q">${m.meu?'Você':h(m.nome)} • ${fmtDH(m.em)}${MSGP.some(x=>x.m.id===m.id)?' • enviando…':''}</div>${m.texto?`<div class="cv-t">${h(m.texto)}</div>`:''}${m.foto?`<img alt="Foto enviada" data-foto="${h(m.foto)}">`:''}</div>`).join(''):'<div class="hint">Nenhuma mensagem ainda.</div>';
+      cx.querySelectorAll('[data-foto]').forEach(i=>convFoto(i,i.dataset.foto));cx.scrollTop=cx.scrollHeight;}
+    const u=convCli(t).reduce((a,m)=>m.em>a?m.em:a,'');
+    if(u>(t.msgLida||'')&&q('#cv').open&&!document.hidden){t.msgLida=u;save(true)}};
+  window._convAberta=pinta;pinta();q('#cv').ontoggle=pinta;
+  if(!q('#cv-e'))return;
+  const msg=x=>{q('#cv-m').textContent=x},prev=()=>{q('#cv-f').innerHTML=fotos.map((f,i)=>`<span><img alt="Foto ${i+1}" src="${f.u}"><button type="button" class="btn sm" data-r="${i}" aria-label="Remover foto ${i+1}">✕</button></span>`).join('');q('#cv-f').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>{URL.revokeObjectURL(fotos[+b.dataset.r].u);fotos.splice(+b.dataset.r,1);prev()})};
+  q('#cv-ft').onchange=async e=>{const fs=[...e.target.files];e.target.value='';for(const f of fs){if(fotos.length>=4){msg('No máximo 4 fotos por vez.');break}try{msg('Preparando a foto…');const b=await fotoReduzir(f);if(!q('#cv-f'))return;fotos.push({b,u:fotoUrl(b)});msg('');prev()}catch(x){msg(x.message)}}};
+  q('#cv-e').onclick=async()=>{const b=q('#cv-e'),tx=q('#cv-tx').value.trim();if(!tx&&!fotos.length){msg('Escreva uma mensagem ou escolha uma foto.');return}
+    b.disabled=true;let primeira=true;
+    const por=(texto,foto)=>{const t=ch();if(!t)throw new Error('Este chamado não existe mais.');const m={id:uid(),l:t.lojaId,texto,foto,em:new Date().toISOString()};t.msgs=[...(t.msgs||[]),m];MSGP.push({t:id,m});if(q('#cv-tx')&&primeira)q('#cv-tx').value='';primeira=false;save(true);pinta()};
+    try{
+      if(!fotos.length)por(tx,'');
+      while(fotos.length){msg(fotos.length>1?`Enviando ${fotos.length} fotos…`:'Enviando a foto…');const n=await gs('fotoSalvar',fotos[0].b);por(primeira?tx:'',n);fotos.shift();if(q('#cv-f'))prev()}
+      if(q('#cv-m'))msg('');
+    }catch(x){if(q('#cv-m'))msg(String(x.message||x).replace(/^.*msg:/,'')||'Não foi possível enviar agora.')}
+    b.disabled=false};
+}
+
 /* ================== CHAMADOS ABERTOS PELOS CLIENTES ==================
    O cliente grava o pedido numa caixa de entrada no servidor. Aqui ele vira chamado, com número.
    Só entra quando não há nada sendo salvo nem janela aberta, para nunca atrapalhar o que você está fazendo. */
@@ -945,7 +1039,7 @@ async function pedidosTrazer(){
   if(!REMOTE||document.hidden||!S||_pedOcup||Date.now()-_pedT<15000||(API&&!sessao()))return;
   _pedOcup=true;_pedT=Date.now();
   try{
-    const l=await gs('pedidosClientes');
+    const rc=await gs('conversas'),l=rc.pedidos;convChegou(rc);
     const tem=()=>{const v=new Set([...(S.cliVistos||[]),...S.chamados.map(t=>t.id)]);return (l||[]).filter(p=>/^cli[0-9a-f]{20}$/.test(p.id)&&!v.has(p.id))};
     const nv=tem();if(!nv.length)return;
     const av=nv.filter(p=>!_pedAv.has(p.id));av.forEach(p=>_pedAv.add(p.id));
@@ -2918,7 +3012,7 @@ VIEWS.config=()=>{
    ${REMOTE?`<div id="em-box" style="margin-top:10px"><div class="hint">Carregando...</div></div>`:'<div class="hint" style="margin-top:8px">Disponível no link oficial e no app do celular.</div>'}</div>
   ${GAS?`<div class="card" style="margin-top:14px"><b>Usuários do app</b> <span class="tag t-warn">acesso total</span><div class="hint">Quem entra por aqui vê e altera tudo. Para clientes, use "Acesso dos clientes", logo abaixo. Login do app instalado (<a class="link" href="${APP_URL}" target="_blank" rel="noopener">${APP_URL}</a>) em qualquer computador ou celular. Só este link oficial, que exige a sua conta Google, cria usuários e troca senhas.</div>
    <div id="us-box" style="margin-top:10px"><div class="hint">Carregando...</div></div></div>
-  <div class="card" style="margin-top:14px"><b>Acesso dos clientes</b><div class="hint">O cliente entra em <a class="link" href="${APP_URL}cliente/" target="_blank" rel="noopener">${APP_URL}cliente/</a> e vê só as lojas que você marcar: saúde, monitoramento, chamados e visitas. Ele pode abrir chamados (você recebe um alerta no Telegram); fora isso não altera nada, e não vê documentação, senhas nem valores.</div>
+  <div class="card" style="margin-top:14px"><b>Acesso dos clientes</b><div class="hint">O cliente entra em <a class="link" href="${APP_URL}cliente/" target="_blank" rel="noopener">${APP_URL}cliente/</a> e vê só as lojas que você marcar: saúde, monitoramento, chamados e visitas. Ele pode abrir chamados e conversar com você dentro deles, com fotos (você recebe um alerta no Telegram). Fora isso não altera nada, e não vê documentação, senhas nem valores.</div>
    <div id="uc-box" style="margin-top:10px"><div class="hint">Carregando...</div></div></div>
   <div class="card" style="margin-top:14px"><b>Chave do farejador (notebook)</b><div class="hint">Usada só pelo farejador manual do notebook nas visitas. Ela não abre o app: só envia farejadas.</div>
    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center"><code id="ch-val" style="font-size:14px;word-break:break-all">••••••••••••</code>
