@@ -1,10 +1,10 @@
 # Instalador do Farejador de rede Infravex.
-# Uso (PowerShell):  irm https://renatomromualdo-creator.github.io/infravex-itsm/farejador/instalar.ps1 | iex
+# Uso (PowerShell):  irm https://app.infravex.com.br/farejador/instalar.ps1 | iex
 # Rodar de novo atualiza o farejador para a versao mais recente.
 & {
   $ErrorActionPreference = 'Stop'
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-  $base = 'https://renatomromualdo-creator.github.io/infravex-itsm/farejador'
+  $base = 'https://app.infravex.com.br/farejador'
   $dir = Join-Path $env:LOCALAPPDATA 'Infravex\Farejador'
   New-Item -ItemType Directory -Force $dir | Out-Null
   $ps1 = Join-Path $dir 'farejador.ps1'
@@ -30,6 +30,6 @@
   Write-Host ''
   Write-Host '  Farejador Infravex instalado.' -ForegroundColor Green
   Write-Host '  Use o atalho "Farejador Infravex" na area de trabalho ou no menu Iniciar.'
-  Write-Host '  Na primeira vez ele pede a chave do farejador (link oficial: Configuracoes > Chave do farejador).'
+  Write-Host '  Na primeira vez ele pede a chave do farejador (no app: Configuracoes > Chave do farejador).'
   Write-Host ''
 }

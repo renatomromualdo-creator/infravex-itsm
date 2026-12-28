@@ -18,9 +18,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.2'
+$VERSAO = '1.3'
 if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
-$API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
 $DIR = Join-Path $env:ProgramData 'Infravex\Agente'
 $CFG = Join-Path $DIR 'agente.json'
 $LOG = Join-Path $DIR 'agente.log'
@@ -49,6 +48,7 @@ function Update-Infravex([string]$nome, [string]$versaoNova) {
   if ($vDisco -and [version]$vDisco -gt [version]$VERSAO) { return @{ ok = $true; de = $VERSAO; para = $vDisco; jaEstava = $true } }
   $base = 'https://app.infravex.com.br/farejador/'; $t = [DateTime]::UtcNow.Ticks
   $wc = New-Object Net.WebClient
+  $wc.Headers.Add('User-Agent', "Infravex/$VERSAO")
   try {
     $bytes = $wc.DownloadData("$base$nome`?t=$t")
     $sig = [Convert]::FromBase64String(([Text.Encoding]::ASCII.GetString($wc.DownloadData("$base$nome.sig?t=$t"))).Trim())
@@ -73,6 +73,47 @@ function Update-Infravex([string]$nome, [string]$versaoNova) {
   Copy-Item $alvo "$alvo.bak" -Force
   Move-Item $tmp $alvo -Force
   return @{ ok = $true; de = $VERSAO; para = $vArq }
+}
+
+# ---------------- para onde enviar ----------------
+# google = sistema atual; copia = sistema atual e mais uma cópia para a Cloudflare (período de teste); nuvem = Cloudflare.
+# Quem decide é o servidor, na resposta de cada envio. De lá vem só a palavra: os endereços são estes, fixos no arquivo assinado.
+$GOOGLE = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
+$NUVEM = 'https://app.infravex.com.br/api'
+$PILOTO = 'https://infravex-itsm.infravextecnologia.workers.dev/api'
+$ARQDEST = Join-Path $DIR 'destino.txt'
+$script:FalhasNuvem = 0
+function Get-Destino {
+  try { $d = [IO.File]::ReadAllText($ARQDEST).Trim(); if (@('copia', 'nuvem') -ccontains $d) { return $d } } catch {}
+  return 'google'
+}
+function Set-Destino([string]$d) {
+  if (@('google', 'copia', 'nuvem') -cnotcontains $d -or $d -eq (Get-Destino)) { return }
+  try { [IO.File]::WriteAllText($ARQDEST, $d); Write-Log "destino dos envios: $d" } catch { Write-Log "não consegui guardar o destino: $($_.Exception.Message)" }
+}
+function Send-Infravex([string]$url, [string]$body, [int]$seg) {
+  $p = @{ Uri = $url; Method = 'Post'; Body = [Text.Encoding]::UTF8.GetBytes($body); ContentType = 'text/plain; charset=utf-8'; UseBasicParsing = $true; TimeoutSec = $seg }
+  if ($url -ne $GOOGLE) { $p.MaximumRedirection = 0; $p.UserAgent = "Infravex/$VERSAO" }
+  $r = Invoke-WebRequest @p
+  $j = $null; try { $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json } catch {}
+  if (-not $j -or (-not $j.ok -and -not $j.erro)) { throw 'resposta inesperada do servidor' }
+  return $j
+}
+function Send-Destino([string]$body, [int]$seg) {
+  # na Cloudflare: se ela não responder (ou disser que o sistema voltou), manda pelo Google, que repassa ou assume
+  if ((Get-Destino) -eq 'nuvem') {
+    try {
+      $j = Send-Infravex $NUVEM $body ([math]::Min($seg, 30))
+      $script:FalhasNuvem = 0
+      if ($j.erro -ne 'mudou') { return $j }
+    } catch {
+      $script:FalhasNuvem++
+      if ($script:FalhasNuvem -le 3 -or $script:FalhasNuvem % 60 -eq 0) { Write-Log "Cloudflare não respondeu, enviando pelo Google: $($_.Exception.Message)" }
+    }
+  }
+  $j = Send-Infravex $GOOGLE $body $seg
+  if ($j.ok -and $j.destino) { Set-Destino ([string]$j.destino) }
+  return $j
 }
 
 function Get-Inventario {
@@ -267,10 +308,11 @@ try {
   $json = $dados | ConvertTo-Json -Depth 6 -Compress
   if ($Teste) { $dados | ConvertTo-Json -Depth 6; return }
   $body = @{ ka = $chave; fn = 'agente'; args = @($json) } | ConvertTo-Json -Depth 3 -Compress
-  $r = Invoke-WebRequest -Uri $API -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90
-  $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
+  $j = Send-Destino $body 90
   if ($j.erro -eq 'chave') { throw 'Chave do agente recusada (trocada ou revogada no app). Rode o instalador do agente de novo.' }
   if ($j.erro) { throw "App: $($j.erro)" }
+  # período de teste: repete o envio para a Cloudflare; falha aqui não atrapalha
+  if ((Get-Destino) -eq 'copia') { try { $c = Send-Infravex $PILOTO $body 15; if ($c.erro) { throw "recusado: $($c.erro)" } } catch { Write-Log "cópia para a Cloudflare falhou: $($_.Exception.Message)" } }
   try { if ($j.autofix -ne $null) { Set-Content $AUTO $(if ($j.autofix) { '1' } else { '0' }) -Encoding ASCII } } catch {}
   Write-Log ("ok: {0} updates pendentes, antivírus {1}, {2} s" -f $dados.updates.pend, $(if ($dados.av.ativo) { 'ativo' } else { 'DESATIVADO' }), $dados.seg)
   # atualização automática: o app informa a versão mais nova (ou nada, se estiver desligada nesta loja)

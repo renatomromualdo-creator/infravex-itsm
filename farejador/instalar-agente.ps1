@@ -1,12 +1,13 @@
 # Agente Infravex - saude do PC (instala, troca a chave ou remove)
 # Rode no PowerShell COMO ADMINISTRADOR do PC da loja:
-#   irm https://renatomromualdo-creator.github.io/infravex-itsm/farejador/instalar-agente.ps1 | iex
+#   irm https://app.infravex.com.br/farejador/instalar-agente.ps1 | iex
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$base = 'https://renatomromualdo-creator.github.io/infravex-itsm/farejador'
+$base = 'https://app.infravex.com.br/farejador'
 $api = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
+$nuvem = 'https://app.infravex.com.br/api'
 $dir = Join-Path $env:ProgramData 'Infravex\Agente'
 $tarefa = 'Infravex Agente'
 
@@ -52,8 +53,14 @@ $k = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices
 $k = $k.Trim()
 if ($k -notmatch '^fa_[0-9a-f]{32,64}$') { Sair 'Isso nao parece uma chave de agente (comeca com fa_). Nada foi alterado.'; return }
 
+# onde o sistema esta: pergunta sem enviar a chave. A Cloudflare responde "405" em JSON; o endereco antigo, nao.
+$naNuvem = $false
+try { Invoke-WebRequest $nuvem -UseBasicParsing -TimeoutSec 20 -MaximumRedirection 0 -UserAgent 'Infravex/instalador' | Out-Null }
+catch { $e = $_.Exception.Response; if ($e -and [int]$e.StatusCode -eq 405 -and [string]$e.ContentType -like 'application/json*') { $naNuvem = $true } }
+if ($naNuvem) { $api = $nuvem }
+
 $body = @{ ka = $k; fn = 'agenteContexto'; args = @() } | ConvertTo-Json -Compress
-$r = Invoke-WebRequest -Uri $api -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90
+$r = Invoke-WebRequest -Uri $api -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec 90 -UserAgent 'Infravex/instalador'
 $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
 if ($j.erro) { Sair "Chave recusada pelo app ($($j.erro)). Confira a chave em Equipamentos > Agente nos PCs."; return }
 Write-Host ''
@@ -66,6 +73,7 @@ Add-Type -AssemblyName System.Security
 $enc = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes($k), $null, 'LocalMachine')
 @{ chave = [Convert]::ToBase64String($enc); loja = $j.r.loja; instalado = (Get-Date -Format s) } | ConvertTo-Json | Set-Content (Join-Path $dir 'agente.json') -Encoding UTF8
 $k = $null
+if ($naNuvem) { [IO.File]::WriteAllText((Join-Path $dir 'destino.txt'), 'nuvem') }
 
 # agendamento: 10 min depois de ligar o PC e todo dia as 12:00 (se estiver desligado, roda quando ligar), como SYSTEM
 $acao = New-ScheduledTaskAction -Execute "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$ps1`""

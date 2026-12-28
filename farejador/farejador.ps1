@@ -20,10 +20,9 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-$VERSAO = '1.13'
+$VERSAO = '1.14'
 if ($MostrarVersao) { Write-Output $VERSAO; exit 0 }
-$API = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
-$APP = 'https://script.google.com/macros/s/AKfycbw9kYXK6gFBh66-pqESLh7_cUs9mqAa5V1VBMfWgJNF_eedPlueG8Xx7emXVxcXyjGdIg/exec'
+$APP = 'https://app.infravex.com.br/'
 $DIR = if ($Servidor) { Join-Path $env:ProgramData 'Infravex\Farejador' } else { Join-Path $env:LOCALAPPDATA 'Infravex\Farejador' }
 $CFGSRV = Join-Path $DIR 'servidor.json'
 $LOG = Join-Path $DIR $(if ($Vigia) { 'vigia.log' } else { 'farejador.log' })
@@ -72,6 +71,7 @@ function Update-Infravex([string]$nome, [string]$versaoNova) {
   if ($vDisco -and [version]$vDisco -gt [version]$VERSAO) { return @{ ok = $true; de = $VERSAO; para = $vDisco; jaEstava = $true } }
   $base = 'https://app.infravex.com.br/farejador/'; $t = [DateTime]::UtcNow.Ticks
   $wc = New-Object Net.WebClient
+  $wc.Headers.Add('User-Agent', "Infravex/$VERSAO")
   try {
     $bytes = $wc.DownloadData("$base$nome`?t=$t")
     $sig = [Convert]::FromBase64String(([Text.Encoding]::ASCII.GetString($wc.DownloadData("$base$nome.sig?t=$t"))).Trim())
@@ -115,20 +115,79 @@ function Get-Chave {
   }
   if ($Auto) { throw 'Chave não configurada. Rode o farejador manualmente uma vez.' }
   Write-Host ''
-  Write-Host '  Primeira vez: cole a chave do farejador (link oficial: Configurações > Chave do farejador > Copiar chave).' -ForegroundColor Yellow
+  Write-Host '  Primeira vez: cole a chave do farejador (no app: Configurações > Chave do farejador > Copiar chave).' -ForegroundColor Yellow
   $s = Read-Host '  Chave' -AsSecureString
   [pscustomobject]@{ chave = (ConvertFrom-SecureString $s) } | ConvertTo-Json | Set-Content $CFG -Encoding UTF8
   return [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s))
 }
 
+# ---------------- para onde enviar ----------------
+# google = sistema atual; copia = sistema atual e mais uma cópia para a Cloudflare (período de teste); nuvem = Cloudflare.
+# Quem decide é o servidor, na resposta de cada envio. De lá vem só a palavra: os endereços são estes, fixos no arquivo assinado.
+$GOOGLE = 'https://script.google.com/macros/s/AKfycbyHf9XI8n27J9DZlzi9OZSdT__EeJr-mDB-UoPGzK46uGZdrenduff588SxYuRpQ9PWOA/exec'
+$NUVEM = 'https://app.infravex.com.br/api'
+$PILOTO = 'https://infravex-itsm.infravextecnologia.workers.dev/api'
+$ARQDEST = Join-Path $DIR 'destino.txt'
+$script:FalhasNuvem = 0
+function Get-Destino {
+  try { $d = [IO.File]::ReadAllText($ARQDEST).Trim(); if (@('copia', 'nuvem') -ccontains $d) { return $d } } catch {}
+  return 'google'
+}
+function Set-Destino([string]$d) {
+  if (@('google', 'copia', 'nuvem') -cnotcontains $d -or $d -eq (Get-Destino)) { return }
+  try { [IO.File]::WriteAllText($ARQDEST, $d); Write-Log "destino dos envios: $d" } catch { Write-Log "não consegui guardar o destino: $($_.Exception.Message)" }
+}
+function Send-Infravex([string]$url, [string]$body, [int]$seg) {
+  $p = @{ Uri = $url; Method = 'Post'; Body = [Text.Encoding]::UTF8.GetBytes($body); ContentType = 'text/plain; charset=utf-8'; UseBasicParsing = $true; TimeoutSec = $seg }
+  if ($url -ne $GOOGLE) { $p.MaximumRedirection = 0; $p.UserAgent = "Infravex/$VERSAO" }
+  $r = Invoke-WebRequest @p
+  $j = $null; try { $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json } catch {}
+  if (-not $j -or (-not $j.ok -and -not $j.erro)) { throw 'resposta inesperada do servidor' }
+  return $j
+}
+function Send-Destino([string]$body, [int]$seg) {
+  # na Cloudflare: se ela não responder (ou disser que o sistema voltou), manda pelo Google, que repassa ou assume
+  if ((Get-Destino) -eq 'nuvem') {
+    try {
+      $j = Send-Infravex $NUVEM $body ([math]::Min($seg, 30))
+      $script:FalhasNuvem = 0
+      if ($j.erro -ne 'mudou') { return $j }
+    } catch {
+      $script:FalhasNuvem++
+      if ($script:FalhasNuvem -le 3 -or $script:FalhasNuvem % 60 -eq 0) { Write-Log "Cloudflare não respondeu, enviando pelo Google: $($_.Exception.Message)" }
+    }
+  }
+  $j = Send-Infravex $GOOGLE $body $seg
+  if ($j.ok -and $j.destino) { Set-Destino ([string]$j.destino) }
+  return $j
+}
+$script:FilaCopia = New-Object System.Collections.ArrayList; $script:FalhasCopia = 0
+function Send-Copia([string]$body, [bool]$guardar) {
+  # período de teste: repete o envio para a Cloudflare. Uma falha aqui nunca atrapalha a loja. O sinal do vigia fica guardado (até 3 h) e vai depois.
+  if ((Get-Destino) -ne 'copia') { $script:FilaCopia.Clear(); return }
+  if ($guardar) { [void]$script:FilaCopia.Add($body); while ($script:FilaCopia.Count -gt 36) { $script:FilaCopia.RemoveAt(0) } }
+  try {
+    if ($guardar) {
+      for ($i = 0; $i -lt 6 -and $script:FilaCopia.Count; $i++) {
+        $b = [regex]::Replace([string]$script:FilaCopia[0], '(\\"agora\\":)\d+', ('${1}' + [int][math]::Floor(([datetime]::UtcNow - [datetime]'1970-01-01').TotalMinutes)))
+        $j = Send-Infravex $PILOTO $b 10; if ($j.erro) { throw "recusado: $($j.erro)" }
+        $script:FilaCopia.RemoveAt(0)
+      }
+    } else { $j = Send-Infravex $PILOTO $body 10; if ($j.erro) { throw "recusado: $($j.erro)" } }
+    if ($script:FalhasCopia) { Write-Log "cópia para a Cloudflare voltou após $($script:FalhasCopia) falha(s)"; $script:FalhasCopia = 0 }
+  } catch {
+    $script:FalhasCopia++
+    if ($script:FalhasCopia -le 3 -or $script:FalhasCopia % 60 -eq 0) { Write-Log "cópia para a Cloudflare falhou: $($_.Exception.Message)" }
+  }
+}
 function Invoke-Api($fn, [object[]]$fnArgs = @()) {
   $body = $(if ($Servidor) { @{ ks = $script:Chave; fn = $fn; args = $fnArgs } } else { @{ k = $script:Chave; fn = $fn; args = $fnArgs } }) | ConvertTo-Json -Depth 5 -Compress
   # no servidor da loja (farejada agendada), se a API demorar ou falhar, tenta de novo até 2 vezes antes de desistir
   $tentativas = $(if ($Servidor -and -not $Vigia) { 3 } else { 1 })
   for ($n = 1; ; $n++) {
     try {
-      $r = Invoke-WebRequest -Uri $API -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) `
-        -ContentType 'text/plain; charset=utf-8' -UseBasicParsing -TimeoutSec $(if ($fn -eq 'pulso') { 20 } else { 90 })
+      $j = Send-Destino $body $(if ($fn -eq 'pulso') { 20 } else { 90 })
+      if ($j.erro -eq 'pausa') { throw 'sistema em manutenção, tento de novo sozinho' }
       break
     } catch {
       if ($n -ge $tentativas) { throw }
@@ -136,7 +195,6 @@ function Invoke-Api($fn, [object[]]$fnArgs = @()) {
       Start-Sleep -Seconds (Get-Random -Minimum 20 -Maximum 60)
     }
   }
-  $j = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
   if ($j.erro -eq 'chave') {
     if ($Servidor) { throw 'Chave do servidor recusada (revogada ou trocada no app). Gere uma nova e rode o instalador de novo.' }
     if (Test-Path $CFG) { Remove-Item $CFG -Force }
@@ -144,6 +202,7 @@ function Invoke-Api($fn, [object[]]$fnArgs = @()) {
   }
   if ($j.erro) { throw "Servidor: $($j.erro)" }
   $script:UltimaResp = $j
+  if ($Servidor -and @('vigia', 'pulso', 'salvarFarejo', 'registrarErro') -contains $fn) { Send-Copia $body ($fn -eq 'vigia') }
   return $j.r
 }
 
