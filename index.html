@@ -1029,6 +1029,47 @@ function convLigar(id){
     b.disabled=false};
 }
 
+/* ================== CHAMADOS ABERTOS PELO MONITORAMENTO ==================
+   O servidor anota as quedas (caiu / voltou). Aqui elas viram chamado, com número. Só o que é novo é lido (t.auto.n),
+   e nada do que você escreveu é apagado. Quando volta, o chamado só se resolve sozinho se ainda estiver "Aberto". */
+const autoFmt=l=>/^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(l||'')?l:'';
+function autoAplicar(l){
+  let mudou=false;S.cliVistos=S.cliVistos||[];
+  (Array.isArray(l)?l:[]).filter(r=>r&&/^aut[0-9a-f]{20}$/.test(r.id)&&Array.isArray(r.ev)&&r.ev.length&&autoFmt(r.ev[0].l)&&loja(r.lojaId)).sort((a,b)=>String(a.ev[0].t).localeCompare(String(b.ev[0].t))).forEach(r=>{
+    let t=S.chamados.find(x=>x.id===r.id);
+    if(!t){
+      if(S.cliVistos.includes(r.id))return; // você excluiu
+      S.cliVistos.push(r.id);
+      t={id:r.id,num:++S.seq,lojaId:r.lojaId,titulo:r.tit,natureza:'Incidente',categoria:r.tipo==='eq'?'Equipamentos':'Rede / Internet',prioridade:r.tipo==='link'?'Média':'Alta',status:'Aberto',canal:'Monitoramento',tipo:'Remoto',cobravel:false,abertura:r.ev[0].l,resolucao:'',
+        descricao:'Aberto automaticamente pelo monitoramento.',solucao:'',visivelCliente:false,minutos:0,pausas:[],auto:{n:0,tit:r.tit}};
+      S.chamados.push(t);
+    }
+    if(!t.auto||t.auto.n>=r.ev.length)return;
+    if(r.tit&&t.titulo===t.auto.tit)t.titulo=r.tit;t.auto.tit=r.tit;
+    r.ev.slice(t.auto.n).forEach(e=>{
+      if(!autoFmt(e.l))return;
+      const q=fmtDT(e.l),x=e.x?' '+e.x:'';
+      if(e.k==='caiu'){
+        t.descricao+='\n• '+q+': parou de responder.'+x;
+        if(t.status==='Resolvido'){
+          if(t.resolucao&&e.l>t.resolucao)t.pausas=[...(t.pausas||[]),{ini:t.resolucao,fim:e.l}]; // o tempo em que estava funcionando não conta no SLA
+          t.status='Aberto';t.resolucao='';
+        }
+      }else{
+        t.descricao+='\n• '+q+': voltou, depois de '+fjDur(e.m||1)+'.'+x;
+        if(t.status==='Aberto'){
+          const s='Normalizado em '+q+', depois de '+fjDur(e.m||1)+'.'+x,a=t.auto.sol;
+          t.solucao=a&&t.solucao.includes(a)?t.solucao.replace(a,()=>s):[t.solucao,s].filter(Boolean).join('\n');
+          t.auto.sol=s;t.status='Resolvido';t.resolucao=e.l;
+        }
+      }
+    });
+    t.auto.n=r.ev.length;mudou=true;
+  });
+  return mudou;
+}
+const autoFalta=l=>(Array.isArray(l)?l:[]).filter(r=>{const t=S.chamados.find(x=>x.id===r.id);return t?t.auto&&t.auto.n<(r.ev||[]).length:!(S.cliVistos||[]).includes(r.id)&&loja(r.lojaId)});
+
 /* ================== CHAMADOS ABERTOS PELOS CLIENTES ==================
    O cliente grava o pedido numa caixa de entrada no servidor. Aqui ele vira chamado, com número.
    Só entra quando não há nada sendo salvo nem janela aberta, para nunca atrapalhar o que você está fazendo. */
@@ -1041,9 +1082,11 @@ async function pedidosTrazer(){
   try{
     const rc=await gs('conversas'),l=rc.pedidos;convChegou(rc);
     const tem=()=>{const v=new Set([...(S.cliVistos||[]),...S.chamados.map(t=>t.id)]);return (l||[]).filter(p=>/^cli[0-9a-f]{20}$/.test(p.id)&&!v.has(p.id))};
-    const nv=tem();if(!nv.length)return;
+    const nv=tem(),au=autoFalta(rc.autos);if(!nv.length&&!au.length)return;
     const av=nv.filter(p=>!_pedAv.has(p.id));av.forEach(p=>_pedAv.add(p.id));
     if(av.length)toast(av.length===1?`Novo chamado de cliente: ${av[0].titulo} (${lojaNome(av[0].lojaId)})`:`${av.length} chamados novos abertos por clientes`,8000);
+    const an=au.filter(r=>!_pedAv.has(r.id)&&r.ev&&r.ev.length&&r.ev[r.ev.length-1].k==='caiu');an.forEach(r=>_pedAv.add(r.id));
+    if(an.length&&!av.length)toast(an.length===1?`Chamado aberto pelo monitoramento: ${an[0].tit} (${lojaNome(an[0].lojaId)})`:`${an.length} chamados abertos pelo monitoramento`,8000);
     if(dirty||saving||pending||$('#modal-root').innerHTML||!PED_TELAS.includes(VIEW)){_pedT=0;return}
     S.cliVistos=S.cliVistos||[];
     nv.sort((a,b)=>a.em.localeCompare(b.em)).forEach(p=>{
@@ -1052,6 +1095,7 @@ async function pedidosTrazer(){
         descricao:p.texto+'\n\nAberto pelo cliente: '+(p.nome||p.u)+(p.contato?'\nFalar com: '+p.contato:'')+(p.parada?'\n\nO cliente marcou: loja parada.':''),solucao:'',visivelCliente:false,minutos:0,pausas:[],avisoR:p.em,...(avLiga(p.lojaId)?{avisar:true}:{}),
         pedido:{u:p.u,nome:p.nome,contato:p.contato,texto:p.texto,parada:!!p.parada,em:p.em}});
     });
+    autoAplicar(au);
     S.cliVistos=S.cliVistos.slice(-500);
     save(true);
     const ae=document.activeElement;
@@ -2182,6 +2226,8 @@ function fjVigiaCard(lojaId){
       <option value="horario" ${modo==='horario'?'selected':''}>Só com a loja aberta</option>
       <option value="off" ${modo==='off'?'selected':''}>Desativados (só registra)</option></select></div>
     <button class="btn sm primary" id="vg-salvar">Salvar</button></div>
+   <label class="chk" style="margin-top:12px"><input type="checkbox" id="vg-auto" ${v.autoCh?'checked':''}> <b>Abrir chamado sozinho nas quedas</b></label>
+   <div class="hint">Internet, link ou equipamento crítico fora por 10 min, ou loja sem contato por 30 min. Segue o mesmo horário dos alertas; com os alertas desativados, não abre. Quando volta, o chamado se resolve sozinho se você ainda não mexeu nele. Se cair de novo em até 6 h, continua no mesmo chamado. O cliente não recebe e-mail, mas vê o chamado na área dele.</div>
    <div id="vg-hr" style="display:${modo==='horario'?'block':'none'};margin-top:12px">
     <label>Horário de funcionamento</label>
     <div class="vg-sem">${[1,2,3,4,5,6,0].map(i=>{const nm=VG_DIAS[i],x=sem[i];return `<div class="vg-dia ${x?'':'fechado'}" data-vgd="${i}"><label class="chk"><input type="checkbox" data-vga="${i}" ${x?'checked':''}> <b>${nm}</b></label><input type="time" data-vgab="${i}" value="${h(x?x.abre:abre)}" ${x?'':'disabled'}><span class="muted">às</span><input type="time" data-vgfe="${i}" value="${h(x?x.fecha:fecha)}" ${x?'':'disabled'}><span class="muted vg-fch">fechada</span></div>`}).join('')}</div>
@@ -2202,7 +2248,7 @@ function fjBindVigia(){
     const semana=VG_DIAS.map((_,i)=>q('data-vga',i).checked?{abre:q('data-vgab',i).value||'08:00',fecha:q('data-vgfe',i).value||'22:00'}:null);
     if(s.value==='horario'&&!semana.some(Boolean))return alert('Marque pelo menos um dia em que a loja abre.');
     const seg=semana[1]||semana.find(Boolean)||{abre:'08:00',fecha:'22:00'};
-    const cfg={modo:s.value,abre:seg.abre,fecha:seg.fecha,semana};
+    const cfg={modo:s.value,abre:seg.abre,fecha:seg.fecha,semana,autoCh:$('#vg-auto').checked};
     const fim=r=>{FJ.vigia=FJ.vigia||{};FJ.vigia[FJLOJA]=Object.assign(FJ.vigia[FJLOJA]||{dias:{},quedas:[]},r||cfg);if(!REMOTE)localStorage.setItem('infravex-farejos',JSON.stringify(FJ));fjRender();toast('Alertas do vigia salvos')};
     if(!REMOTE)return fim(cfg);
     $('#vg-salvar').disabled=true;gs('salvarVigiaCfg',FJLOJA,cfg).then(fim).catch(e=>{$('#vg-salvar').disabled=false;alert('Erro: '+(e.message||e))});
